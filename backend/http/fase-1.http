@@ -1,0 +1,31 @@
+@baseUrl = http://localhost:8080
+
+### Salud de Oracle
+GET {{baseUrl}}/api/v1/health
+Accept: application/json
+
+### Configuración vigente
+GET {{baseUrl}}/api/v1/configuracion-negocio
+Accept: application/json
+
+### Reemplazar la configuración en un esquema de desarrollo
+PUT {{baseUrl}}/api/v1/configuracion-negocio
+Content-Type: application/json
+
+{
+  "nombreComercial": "Cafetería de ejemplo",
+  "rubro": "CAFETERIA",
+  "moneda": "PEN",
+  "tasaImpuesto": 18.00,
+  "prefijoTicket": "CAF",
+  "zonaHoraria": "America/Lima",
+  "usaMesas": true,
+  "usaComanda": true,
+  "usaDelivery": false,
+  "usaPuntos": true,
+  "gastoPorPunto": 10.00,
+  "valorPunto": 0.50
+}
+
+### Contrato OpenAPI
+GET {{baseUrl}}/v3/api-docs
