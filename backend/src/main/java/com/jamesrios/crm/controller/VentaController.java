@@ -1,6 +1,9 @@
 package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.request.pos.*;
+import com.jamesrios.crm.dto.request.consulta.VentaFiltroRequestDTO;
+import com.jamesrios.crm.service.ConsultaEmpresarialService;
+import org.springdoc.core.annotations.ParameterObject;
 import com.jamesrios.crm.dto.response.pos.*;
 import com.jamesrios.crm.service.pos.*;
 
@@ -19,17 +22,19 @@ public class VentaController {
     private final VentaService ventas;
     private final ConsultaVentaService consulta;
     private final ComandoPosService comandos;
+    private final ConsultaEmpresarialService consultas;
 
     public VentaController(
-            VentaService ventas, ConsultaVentaService consulta, ComandoPosService comandos) {
+            VentaService ventas, ConsultaVentaService consulta, ComandoPosService comandos, ConsultaEmpresarialService consultas) {
+        this.consultas = consultas;
         this.ventas = ventas;
         this.consulta = consulta;
         this.comandos = comandos;
     }
 
     @GetMapping
-    public ListaVentaResponseDTO listar() {
-        return consulta.listar();
+    public ListaVentaResponseDTO listar(@Valid @ParameterObject @ModelAttribute VentaFiltroRequestDTO filtro) {
+        return consultas.ventas(filtro);
     }
 
     @GetMapping("/{id}")

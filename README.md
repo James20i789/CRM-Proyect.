@@ -7,7 +7,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F1 · U1.S1 | Conexión a Oracle, salud, configuración del negocio, DTOs y OpenAPI | Disponible |
 | F2 · U1.S2–S3 | CRUD de categorías, clientes, productos, combos con receta y modificadores | Disponible |
 | F3 · U1.S4 | Caja, POS, cocina, reservas, cobros mixtos, puntos, métricas CRM y anulación atómica | Disponible |
-| F4 · U1.S5–S6 | Perfil 360°, segmentación, reportes y CORS | Planificado |
+| F4 · U1.S5–S6 | Perfil 360°, segmentación, reportes y CORS | Disponible |
 | F5–F6 · U2 | SPA Angular 21 LTS con CSS por componente, JWT, BCrypt y permisos por rol | Planificado |
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Planificado |
 
@@ -20,9 +20,10 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 1. En Oracle SQL Developer, conecta al **esquema de la aplicación en la PDB** y ejecuta con **F5** `database/oracle/01_schema.sql` una vez en un esquema nuevo. Oracle confirma cada DDL. Si falla una sentencia, revisa el error y el estado de los objetos antes de continuar.
 2. Ejecuta con **F5** `database/oracle/02_seed.sql`. La semilla de ejemplo crea un comercio con moneda PEN, tasa cero, zona America/Lima y funciones desactivadas. Reejecutarla conserva la configuración vigente.
 3. Ejecuta con **F5** `database/oracle/fase-2/01_catalogo_crm.sql` una vez. Omite este paso si ya aplicaste la Fase 2.
-4. Ejecuta con **F5** `database/oracle/fase-3/01_caja_ventas.sql` una vez. Para actualizar una instalación de Fase 2 basta con este script.
-5. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
-6. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
+4. Ejecuta con **F5** `database/oracle/fase-3/01_caja_ventas.sql` una vez. Omite este paso si ya aplicaste la Fase 3.
+5. Ejecuta con **F5** `database/oracle/fase-4/01_consultas.sql` una vez para añadir los umbrales RFM y el índice de fecha de cobro a la instalación de Fase 3.
+6. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
+7. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
 
 | Variable | Uso |
 |---|---|
@@ -85,17 +86,50 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 
 El ejemplo HTTP recorre apertura, movimiento manual, venta mixta, pedido diferido, devolución y cierre en un esquema de pruebas. [Colección de Fase 3](backend/http/fase-3.http)
 
+### Consultas empresariales
+
+Las fechas usan el calendario de la zona del negocio. En ventas y reportes, `desde` incluye el día indicado y `hasta` lo excluye. Para consultar junio completo usa `desde=2026-06-01&hasta=2026-07-01`. El filtro toma la fecha de cobro, o la apertura del pedido si sigue sin comprobante. Los resultados se entregan completos.
+
+| GET bajo `/api/v1` | Lectura |
+|---|---|
+| `/ventas` | Combina `desde`, `hasta`, `rubro`, `canal`, `estado`, `metodoPago`, `segmento`, `corteSegmento` y `texto`. Busca por ticket, ID de pedido, nombre, teléfono o documento. Ordena por `ID`, `FECHA` o `TOTAL` con `direccion=ASC\|DESC`. Cada pedido conserva cabecera, detalles, modificadores y pagos. |
+| `/reportes/resumen-ventas` | Acepta los mismos filtros comerciales. `agrupacion=DIA\|SEMANA\|MES` agrupa por fecha de cobro. La semana empieza el lunes. Incluye unidades monetarias, cantidad de ventas y ticket promedio del periodo. |
+| `/reportes/top-productos` | Suma unidades facturadas de cada producto, incluidas las de la receta congelada de cada combo. Cuenta los tickets distintos y ordena por unidades descendentes. |
+| `/reportes/metodos-pago` | Agrupa el importe aplicado por método y cuenta tickets distintos. Con un filtro de medio, el resumen comercial devuelve el importe del ticket completo y este desglose devuelve la porción aplicada al medio seleccionado. |
+| `/reportes/stock-bajo` | Productos activos con stock controlado y existencias al nivel mínimo o por debajo. Acepta categoría, texto, orden por faltante, nombre o stock, y dirección. |
+| `/crm/clientes/{id}/perfil-360` | Compras vigentes al corte, preferencias, puntos, consumo por producto, última compra y métricas. El intervalo medio entre compras se expresa en días y requiere al menos dos compras. |
+| `/crm/segmentacion` | Admite `corte`, `segmento`, búsqueda literal por `texto` y orden por nombre, recencia, frecuencia o gasto en la ventana. |
+| `/crm/alertas` | Admite los filtros de segmentación y los parámetros `tipo=EN_RIESGO\|CUMPLEANOS` y `mes=1…12`. Un cliente puede generar dos alertas. El mes predeterminado es el de corte. |
+| `/crm/kpis` | Clientes activos por segmento, con y sin compras, gasto histórico y ticket promedio sobre todas sus compras vigentes. Acepta `corte`, `segmento` y `texto`. |
+
+**Cierre comercial.** Los reportes incluyen cobros anónimos y tickets de total cero. El resumen presenta por separado cantidad e importe de anulaciones en la fecha del cobro original. Un comprobante anulado queda fuera del ingreso, del número de ventas vigentes, del ticket promedio, del consumo de productos y del desglose por método. El arqueo conserva su libro de movimientos.
+
+**Segmentación.** Al cierre del día `corte` (por defecto, hoy en la zona del negocio), Oracle incluye cobros registrados hasta entonces y descarta los que ya estaban anulados ese día. La ficha de contacto y los umbrales corresponden a la configuración vigente. El saldo suma los movimientos de puntos hasta el corte. La ventana móvil incluye el día del corte y los 179 días anteriores.
+
+| Orden de evaluación | Segmento |
+|---|---|
+| Sin compras vigentes | `NUEVO` |
+| Desde 120 días completos de calendario desde la última compra | `INACTIVO` |
+| Desde 60 días desde la última compra | `EN_RIESGO` |
+| Al menos 8 compras **y** gasto de 500 en la moneda del negocio dentro de la ventana | `VIP` |
+| Al menos 4 compras dentro de la ventana | `FRECUENTE` |
+| Demás clientes activos | `NUEVO` |
+
+Puedes ajustar estos umbrales en la fila del negocio de `REGLA_CRM` desde SQL Developer. Las consultas leen los valores confirmados al iniciar su transacción. El ticket promedio global se calcula sobre los tickets individuales. Una selección vacía devuelve cero en los totales y una lista vacía de periodos.
+
+**Integración Angular.** CORS admite el origen exacto `http://localhost:4200` en `/api/v1/**`, incluida la cabecera `Idempotency-Key` del POS. El navegador puede leer `Location` y `X-Trace-Id`. Las consultas registran el nombre de operación, su duración y el identificador de traza. [Ejemplos HTTP de Fase 4](backend/http/fase-4.http)
+
 ## Pruebas reproducibles
 
 Desde `backend/`, ejecuta `mvn clean verify` para comprobar Swagger, OpenAPI, parámetros inválidos y respuestas de la API con Oracle indisponible.
 
-Para el gate completo, usa un esquema de pruebas, aplica los cuatro scripts en el orden anterior y establece `ORACLE_URL`, `ORACLE_USER` y `ORACLE_PASSWORD`. Ejecuta `CRM_TEST_ORACLE=true mvn clean verify`. El perfil `prod` valida los mapeos contra Oracle. `MaestrosOracleTest` usa peticiones independientes para comprobar los cinco CRUD, CLOB, unicidad, referencias, bajas, sustitución y rollback de recetas, y concurrencia. Retira sus propias filas al terminar. `PosOracleTest` necesita una caja inicialmente cerrada y un esquema de pruebas dedicado. Verifica el estado persistido tras commit o rollback, las reposiciones, el libro de caja, la fidelización y los reintentos concurrentes.
+Para el gate completo, usa un esquema de pruebas, aplica los cinco scripts en el orden anterior y establece `ORACLE_URL`, `ORACLE_USER` y `ORACLE_PASSWORD`. Ejecuta `CRM_TEST_ORACLE=true mvn clean verify`. El perfil `prod` valida los mapeos contra Oracle. `MaestrosOracleTest` usa peticiones independientes para comprobar los cinco CRUD, CLOB, unicidad, referencias, bajas, sustitución y rollback de recetas, y concurrencia. Retira sus propias filas al terminar. `PosOracleTest` necesita una caja inicialmente cerrada y un esquema de pruebas dedicado. Verifica el estado persistido tras commit o rollback, las reposiciones, el libro de caja, la fidelización y los reintentos concurrentes. `ConsultasOracleTest` verifica las agregaciones contra comprobantes con fechas controladas, anulaciones posteriores, cobros mixtos y cambios de receta. Sus transacciones de prueba se revierten al terminar.
 
 ## Organización
 
 | Ruta | Contenido |
 |---|---|
-| `database/oracle/` | DDL inicial, semilla y migraciones incrementales de catálogo, caja y ventas |
+| `database/oracle/` | DDL inicial, semilla y migraciones de catálogo, caja, ventas y reglas de segmentación |
 | `backend/` | API REST por capas, perfiles, colección HTTP y pruebas JUnit/MockMvc |
 | `frontend/` | Directorio reservado para la SPA de U2 |
 

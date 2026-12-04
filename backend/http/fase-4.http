@@ -1,0 +1,41 @@
+@api = http://localhost:8080/api/v1
+@clienteId = 1
+@desde = 2026-01-01
+@hasta = 2027-01-01
+@corte = 2026-12-31
+
+### Historial vigente al corte, intervalos, puntos y componentes consumidos
+GET {{api}}/crm/clientes/{{clienteId}}/perfil-360?corte={{corte}}
+
+### Clientes frecuentes por gasto dentro de la ventana
+GET {{api}}/crm/segmentacion?corte={{corte}}&segmento=FRECUENTE&orden=GASTO&direccion=DESC
+
+### Contacto comercial por riesgo
+GET {{api}}/crm/alertas?corte={{corte}}&tipo=EN_RIESGO&orden=RECENCIA&direccion=DESC
+
+### Cumpleaños de diciembre
+GET {{api}}/crm/alertas?corte={{corte}}&mes=12&tipo=CUMPLEANOS
+
+### Distribución y ticket promedio de los clientes activos
+GET {{api}}/crm/kpis?corte={{corte}}
+
+### Filtrar los pedidos desde su rubro original y el segmento del cliente al corte
+GET {{api}}/ventas?desde={{desde}}&hasta={{hasta}}&rubro=CAFETERIA&canal=MOSTRADOR&estado=PAGADO&metodoPago=EFECTIVO&segmento=FRECUENTE&corteSegmento={{corte}}&orden=TOTAL&direccion=DESC
+
+### Ingreso y anulaciones por mes de cobro
+GET {{api}}/reportes/resumen-ventas?desde={{desde}}&hasta={{hasta}}&agrupacion=MES
+
+### Unidades individuales más unidades de la receta facturada
+GET {{api}}/reportes/top-productos?desde={{desde}}&hasta={{hasta}}
+
+### Importe atribuido a efectivo después del vuelto
+GET {{api}}/reportes/metodos-pago?desde={{desde}}&hasta={{hasta}}&metodoPago=EFECTIVO
+
+### Reposición priorizada por faltante
+GET {{api}}/reportes/stock-bajo?orden=FALTANTE&direccion=DESC
+
+### Preflight de creación de una venta desde Angular
+OPTIONS {{api}}/ventas
+Origin: http://localhost:4200
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: Content-Type,Idempotency-Key

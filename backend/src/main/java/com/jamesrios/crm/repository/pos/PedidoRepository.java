@@ -8,7 +8,6 @@ import org.springframework.data.jpa.repository.*;
 import java.util.List;
 
 public interface PedidoRepository extends JpaRepository<Pedido, Long> {
-    List<Pedido> findAllByOrderByIdDesc();
 
     @Query(
             "select p from Pedido p where p.usaComanda = true and p.estadoServicio in :estados"

@@ -41,11 +41,6 @@ public class ConsultaVentaService {
                 pedidos.findById(id).orElseThrow(() -> new RecursoAusenteException("pedido", id)));
     }
 
-    public ListaVentaResponseDTO listar() {
-        return new ListaVentaResponseDTO(
-                pedidos.findAllByOrderByIdDesc().stream().map(this::respuesta).toList());
-    }
-
     public ListaMesaResponseDTO mesas() {
         return new ListaMesaResponseDTO(config.consultar().usaMesas() ? libro.mesas() : List.of());
     }

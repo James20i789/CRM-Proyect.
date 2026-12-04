@@ -24,6 +24,50 @@ class ApiSinOracleTest {
     @Autowired MockMvc mvc;
 
     @Test
+    void corsSoloAceptaElOrigenAngularYLasCabecerasDelPos() throws Exception {
+        String ruta = "/api/v1/ventas";
+        mvc.perform(options(ruta).header("Origin", "http://localhost:4200")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "Content-Type,Idempotency-Key"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:4200"))
+                .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("Idempotency-Key")))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(options(ruta).header("Origin", "http://localhost:4200.example.org")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        mvc.perform(options(ruta).header("Origin", "http://localhost:4200")
+                        .header("Access-Control-Request-Method", "TRACE"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/crm/alertas").param("mes", "13").header("Origin", "http://localhost:4200"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:4200"))
+                .andExpect(header().string("Access-Control-Expose-Headers", org.hamcrest.Matchers.containsString("X-Trace-Id")))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void filtrosInvalidosDevuelven400AntesDeConsultarOracle() throws Exception {
+        for (String ruta : java.util.List.of("/reportes/resumen-ventas?desde=2025-04-01&hasta=2025-04-01",
+                "/ventas?desde=2025-04-02&hasta=2025-04-01", "/ventas?metodoPago=CRIPTO",
+                "/reportes/resumen-ventas?agrupacion=HORA", "/crm/segmentacion?orden=OTRO",
+                "/crm/segmentacion?corte=ayer", "/crm/alertas?tipo=ALGO",
+                "/reportes/stock-bajo?categoriaId=0", "/crm/clientes/0/perfil-360")) {
+            mvc.perform(get("/api/v1" + ruta)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.traceId").isNotEmpty()).andExpect(jsonPath("$.campos").isNotEmpty());
+        }
+    }
+
+    @Test
+    void openApiPublicaLosFiltrosYErroresDeConsulta() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/ventas'].get.parameters[*].name", hasItem("segmento")))
+                .andExpect(jsonPath("$.paths['/api/v1/reportes/resumen-ventas'].get.parameters[*].name", hasItem("hasta")))
+                .andExpect(jsonPath("$.paths['/api/v1/crm/clientes/{id}/perfil-360'].get.responses['404']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/crm/alertas'].get.responses['400']").exists());
+    }
+
+    @Test
     void saludInformaIndisponibilidadReal() throws Exception {
         mvc.perform(get("/api/v1/health")).andExpect(status().isServiceUnavailable())
                 .andExpect(header().exists("X-Trace-Id"))

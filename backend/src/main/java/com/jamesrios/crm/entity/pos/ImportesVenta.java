@@ -19,12 +19,16 @@ public record ImportesVenta(
                             pedido.getValorPunto()
                                     .multiply(BigDecimal.valueOf(pedido.getPuntosCanje())));
         }
+        return calcular(pedido.getTasaImpuesto(), descuento, bruto);
+    }
+
+    public static ImportesVenta calcular(BigDecimal tasaImpuesto, BigDecimal descuento, BigDecimal bruto) {
         BigDecimal total = bruto.subtract(descuento);
         if (total.signum() < 0) {
             throw new ConflictoNegocioException(
                     "DESCUENTO_EXCESIVO", "El descuento supera el importe del pedido.");
         }
-        BigDecimal divisor = BigDecimal.ONE.add(pedido.getTasaImpuesto().movePointLeft(2));
+        BigDecimal divisor = BigDecimal.ONE.add(tasaImpuesto.movePointLeft(2));
         BigDecimal base = total.divide(divisor, 2, RoundingMode.HALF_UP);
         return new ImportesVenta(bruto, descuento, base, total.subtract(base), total);
     }

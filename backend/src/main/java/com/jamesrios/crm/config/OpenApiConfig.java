@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 @OpenAPIDefinition(info = @Info(title = "CRM + Gestión de Ventas", version = "v1",
-        description = "U1.S1–S4 · Configuración, CRM, catálogo, caja y ventas transaccionales"))
+        description = "U1.S1–S6 · Configuración, CRM, catálogo, POS y reportes empresariales"))
 public class OpenApiConfig {
     @Bean
     OpenApiCustomizer erroresDeMaestros() {
@@ -64,6 +64,21 @@ public class OpenApiConfig {
                 }
                 error(respuestas, "503", "Oracle indisponible");
             });
+        });
+    }
+
+    @Bean
+    OpenApiCustomizer contratoConsultas() {
+        return api -> api.getPaths().forEach((ruta, path) -> {
+            if (ruta.startsWith("/api/v1/crm/") || ruta.startsWith("/api/v1/reportes/") || ruta.equals("/api/v1/ventas")) {
+                var respuestas = path.getGet().getResponses();
+                error(respuestas, "400", "Filtros inválidos");
+                if (ruta.endsWith("/perfil-360")) {
+                    error(respuestas, "404", "Cliente activo inexistente");
+                }
+                error(respuestas, "500", "Error interno");
+                error(respuestas, "503", "Oracle indisponible");
+            }
         });
     }
 
