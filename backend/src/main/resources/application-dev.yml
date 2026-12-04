@@ -10,3 +10,6 @@ spring:
       jakarta.persistence.database-product-name: Oracle
       jakarta.persistence.database-major-version: 19
       jakarta.persistence.database-minor-version: 0
+logging:
+  level:
+    com.jamesrios.crm.config.RegistroCapasAspect: DEBUG

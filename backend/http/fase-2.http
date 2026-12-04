@@ -1,0 +1,169 @@
+@baseUrl = http://localhost:8080/api/v1
+
+# Colección para un esquema de pruebas (REST Client). Ejecutar en orden.
+# Cada petición con nombre alimenta las referencias de las siguientes.
+# Los nombres y teléfonos únicos de los registros inactivos se conservan.
+
+### Alta de categoria
+# @name altaCategoria
+POST {{baseUrl}}/categorias
+Content-Type: application/json
+
+{
+  "nombre": "Bebidas"
+}
+
+### Listado de categorias
+GET {{baseUrl}}/categorias
+
+### Consultar categoria
+GET {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+
+### Reemplazar categoria
+PUT {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "nombre": "Bebidas calientes"
+}
+
+### Alta de cliente
+# @name altaCliente
+POST {{baseUrl}}/clientes
+Content-Type: application/json
+
+{
+  "nombre": "Cliente de ejemplo",
+  "telefono": null,
+  "documento": null,
+  "cumpleanos": "1992-02-29",
+  "direccion": "Calle Central 10",
+  "preferencias": "Leche deslactosada"
+}
+
+### Listado de clientes
+GET {{baseUrl}}/clientes
+
+### Consultar cliente
+GET {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}
+
+### Reemplazar cliente
+PUT {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "nombre": "Cliente de ejemplo",
+  "telefono": "987 654 321",
+  "documento": null,
+  "cumpleanos": "1992-02-29",
+  "direccion": "Calle Central 10",
+  "preferencias": "Sin azúcar"
+}
+
+### Alta de producto
+# @name altaProducto
+POST {{baseUrl}}/productos
+Content-Type: application/json
+
+{
+  "nombre": "Café",
+  "categoriaId": {{altaCategoria.response.body.$.id}},
+  "precioFinal": 8.5,
+  "controlaStock": true,
+  "stockActual": 10,
+  "stockMinimo": 2
+}
+
+### Listado de productos
+GET {{baseUrl}}/productos
+
+### Consultar producto
+GET {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+
+### Reemplazar producto
+PUT {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "nombre": "Café",
+  "categoriaId": {{altaCategoria.response.body.$.id}},
+  "precioFinal": 8.5,
+  "controlaStock": true,
+  "stockActual": 2,
+  "stockMinimo": 2
+}
+
+### Alta de combo
+# @name altaCombo
+POST {{baseUrl}}/combos
+Content-Type: application/json
+
+{
+  "nombre": "Doble café",
+  "precioFinal": 15,
+  "items": [
+    {
+      "productoId": {{altaProducto.response.body.$.id}},
+      "cantidad": 2
+    }
+  ]
+}
+
+### Listado de combos
+GET {{baseUrl}}/combos
+
+### Consultar combo
+GET {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+
+### Reemplazar combo
+PUT {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "nombre": "Tres cafés",
+  "precioFinal": 21,
+  "items": [
+    {
+      "productoId": {{altaProducto.response.body.$.id}},
+      "cantidad": 3
+    }
+  ]
+}
+
+### Alta de modificador
+# @name altaModificador
+POST {{baseUrl}}/modificadores
+Content-Type: application/json
+
+{
+  "nombre": "Sin azúcar"
+}
+
+### Listado de modificadores
+GET {{baseUrl}}/modificadores
+
+### Consultar modificador
+GET {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+
+### Reemplazar modificador
+PUT {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "nombre": "Sin azúcar añadida"
+}
+
+### Desactivar combo
+DELETE {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+
+### Desactivar producto
+DELETE {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+
+### Desactivar categoria
+DELETE {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+
+### Desactivar modificador
+DELETE {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+
+### Desactivar cliente
+DELETE {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}

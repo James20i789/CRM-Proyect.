@@ -68,7 +68,35 @@ class ApiSinOracleTest {
     }
 
     @Test
-    void documentaLasTresOperacionesYPublicaSwagger() throws Exception {
+    void validaParametrosYErroresDeEnrutamiento() throws Exception {
+        mvc.perform(get("/api/v1/clientes/0")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos[*].campo", hasItem("id")));
+        mvc.perform(get("/api/v1/productos/texto")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("TIPO_INVALIDO"));
+        mvc.perform(get("/api/v1/ruta-inexistente")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("HTTP_404"));
+        mvc.perform(patch("/api/v1/categorias/1")).andExpect(status().isMethodNotAllowed())
+                .andExpect(header().exists("Allow")).andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void publicaLosCincoContratosCrudYElErrorUniforme() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+        for (String recurso : java.util.List.of("categorias", "clientes", "productos", "combos", "modificadores")) {
+            String coleccion = "$.paths['/api/v1/" + recurso + "']";
+            String registro = "$.paths['/api/v1/" + recurso + "/{id}']";
+            docs.andExpect(jsonPath(coleccion + ".get.responses['200']").exists())
+                    .andExpect(jsonPath(coleccion + ".post.responses['201']").exists())
+                    .andExpect(jsonPath(registro + ".get.responses['404']").exists())
+                    .andExpect(jsonPath(registro + ".put.responses['400']").exists())
+                    .andExpect(jsonPath(registro + ".delete.responses['204']").exists())
+                    .andExpect(jsonPath(registro + ".put.responses['409'].content['application/json'].schema['$ref']")
+                            .value("#/components/schemas/ApiErrorResponseDTO"));
+        }
+    }
+
+    @Test
+    void documentaOperacionesYPublicaSwagger() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/v1/health'].get.responses['503']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/configuracion-negocio'].get").exists())
