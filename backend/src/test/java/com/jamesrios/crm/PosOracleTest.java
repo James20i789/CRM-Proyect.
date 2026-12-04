@@ -1,0 +1,689 @@
+package com.jamesrios.crm;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jamesrios.crm.repository.pos.InsertOracle;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.concurrent.*;
+
+@EnabledIfEnvironmentVariable(named = "CRM_TEST_ORACLE", matches = "true")
+@ActiveProfiles("prod")
+@SpringBootTest
+@AutoConfigureMockMvc
+class PosOracleTest {
+    static final String API = "/api/v1/";
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
+    @Autowired InsertOracle insertar;
+    final String prefijo = "p3-" + UUID.randomUUID() + "-";
+    final List<Long> productos = new ArrayList<>();
+    ObjectNode original;
+    long categoria, cliente, caja, combo, mesa, modificador;
+
+    @BeforeEach
+    void preparar() throws Exception {
+        assertThat(numero("select count(*) from CAJA where ESTADO='ABIERTA'"))
+                .as("Ejecute los tests en un esquema de pruebas sin caja abierta")
+                .isZero();
+        original = (ObjectNode) leer("configuracion-negocio");
+        original.remove("id");
+        var config = original.deepCopy();
+        config.put("tasaImpuesto", 18)
+                .put("usaPuntos", true)
+                .put("gastoPorPunto", 10)
+                .put("valorPunto", 1)
+                .put("usaMesas", true)
+                .put("usaComanda", true)
+                .put("usaDelivery", true);
+        enviar(put(API + "configuracion-negocio"), config, 200, clave());
+        categoria = insertar.insertar("insert into CATEGORIA(NOMBRE,ACTIVO) values (?,1)", prefijo);
+        cliente =
+                insertar.insertar(
+                        "insert into CLIENTE(NOMBRE,DIRECCION,ACTIVO) values (?,'Calle Uno',1)",
+                        prefijo);
+    }
+
+    @AfterEach
+    void limpiarSoloDatosDelCaso() throws Exception {
+        if (caja != 0) {
+            String ventas = "select ID from VENTA where CAJA_ID=?";
+            String pedidos = "select ID from PEDIDO where CAJA_ID=?";
+            for (String grupo : List.of("VENTA", "PEDIDO")) {
+                String sub = grupo.equals("VENTA") ? ventas : pedidos;
+                String lineas =
+                        "select ID from "
+                                + grupo
+                                + "_DETALLE where "
+                                + grupo
+                                + "_ID in ("
+                                + sub
+                                + ")";
+                for (String hijos : List.of("_DET_MOD", "_COMPONENTE")) {
+                    db.update(
+                            "delete from "
+                                    + grupo
+                                    + hijos
+                                    + " where DETALLE_ID in ("
+                                    + lineas
+                                    + ")",
+                            caja);
+                }
+                db.update(
+                        "delete from " + grupo + "_DETALLE where " + grupo + "_ID in (" + sub + ")",
+                        caja);
+            }
+            db.update("delete from MOV_CAJA where CAJA_ID=?", caja);
+            db.update("delete from MOV_PUNTOS where VENTA_ID in (" + ventas + ")", caja);
+            db.update("delete from VENTA_PAGO where VENTA_ID in (" + ventas + ")", caja);
+            db.update("delete from VENTA where CAJA_ID=?", caja);
+            db.update("delete from PEDIDO where CAJA_ID=?", caja);
+            db.update("delete from CAJA where ID=?", caja);
+        }
+        db.update("delete from SOLICITUD_POS where CLAVE like ?", prefijo + "%");
+        db.update("delete from CLIENTE_METRICA where CLIENTE_ID=?", cliente);
+        db.update("delete from CLIENTE where ID=?", cliente);
+        db.update("delete from COMBO_ITEM where COMBO_ID=?", combo);
+        db.update("delete from COMBO where ID=?", combo);
+        for (long id : productos) {
+            db.update("delete from PRODUCTO where ID=?", id);
+        }
+        db.update("delete from CATEGORIA where ID=?", categoria);
+        db.update("delete from MESA where ID=?", mesa);
+        db.update("delete from MODIFICADOR where ID=?", modificador);
+        if (original != null) {
+            enviar(put(API + "configuracion-negocio"), original, 200, clave());
+        }
+    }
+
+    @Test
+    void cobroMixtoArqueoYReversionExacta() throws Exception {
+        abrir();
+        movimiento("INGRESO", 7);
+        movimiento("EGRESO", 2);
+        long p = producto(118, 5);
+        var dto = solicitud(p, "INMEDIATO");
+        pagos(dto, pago("TARJETA", 80), pago("EFECTIVO", 50));
+        String llave = clave();
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        long id = venta.path("id").asLong();
+        assertThat(enviar(post(API + "ventas"), dto, 201, llave)).isEqualTo(venta);
+        dto.withObject("/cabecera").put("descuento", 1);
+        assertThat(enviar(post(API + "ventas"), dto, 409, llave).path("codigo").asText())
+                .isEqualTo("CLAVE_REUTILIZADA");
+        dinero(venta, "bruto", "118");
+        dinero(venta, "subtotal", "100");
+        dinero(venta, "impuesto", "18");
+        dinero(venta, "total", "118");
+        dinero(venta, "vuelto", "12");
+        dinero(venta.at("/pagos/1"), "aplicado", "38");
+        dinero(leer("cajas/abierta"), "esperado", "143");
+        assertThat(stock(p)).isEqualByComparingTo("4");
+        assertThat(metrica("SALDO_PUNTOS")).isEqualByComparingTo("10");
+        assertThat(metrica("TOTAL_GASTADO")).isEqualByComparingTo("118");
+        assertThat(metrica("NUM_COMPRAS")).isEqualByComparingTo("1");
+        assertThat(leer("cajas/" + caja + "/movimientos").get("items").size()).isEqualTo(4);
+        String claveAnular = clave();
+        var anulada = enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, claveAnular);
+        assertThat(anulada.path("estado").asText()).isEqualTo("ANULADO");
+        assertThat(enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, claveAnular))
+                .isEqualTo(anulada);
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 409, clave());
+        assertThat(stock(p)).isEqualByComparingTo("5");
+        assertThat(metrica("NUM_COMPRAS")).isZero();
+        assertThat(metrica("TOTAL_GASTADO")).isZero();
+        assertThat(metrica("SALDO_PUNTOS")).isZero();
+        assertThat(
+                        numero(
+                                "select count(ULTIMA_COMPRA) from CLIENTE_METRICA where"
+                                        + " CLIENTE_ID=?",
+                                cliente))
+                .isZero();
+        assertThat(
+                        numero(
+                                "select count(*) from MOV_CAJA where CAJA_ID=? and ORIGEN_ID is not"
+                                        + " null",
+                                caja))
+                .isEqualTo(2);
+        var arqueo = cerrar(103, 200);
+        dinero(arqueo, "esperado", "105");
+        dinero(arqueo, "diferencia", "-2");
+    }
+
+    @Test
+    void rollbackDespuesDeReservarLaPrimeraLineaYDespuesDeInsertarPagos() throws Exception {
+        abrir();
+        long a = producto(20, 3), b = producto(90, 0);
+        var dto = solicitud(a, "INMEDIATO");
+        dto.withArray("detalles").add(linea(b, 1));
+        pagos(dto, pago("TARJETA", 110));
+        var antes = conteos();
+        assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("STOCK_INSUFICIENTE");
+        assertThat(conteos()).isEqualTo(antes);
+        var incompleta = solicitud(a, "INMEDIATO");
+        pagos(incompleta, pago("TARJETA", 5), pago("EFECTIVO", 3));
+        assertThat(enviar(post(API + "ventas"), incompleta, 409, clave()).path("codigo").asText())
+                .isEqualTo("PAGO_INSUFICIENTE");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(a)).isEqualByComparingTo("3");
+        assertThat(stock(b)).isZero();
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void cobroDiferidoRespetaLaRecetaLosModificadoresYElImpuestoCongelados() throws Exception {
+        abrir();
+        long a = producto(12, 8), b = producto(15, 4);
+        combo =
+                insertar.insertar(
+                        "insert into COMBO(NOMBRE,PRECIO_FINAL,ACTIVO) values (?,118,1)", prefijo);
+        db.update("insert into COMBO_ITEM(COMBO_ID,PRODUCTO_ID,CANTIDAD) values (?,?,2)", combo, a);
+        modificador =
+                insertar.insertar("insert into MODIFICADOR(NOMBRE,ACTIVO) values (?,1)", prefijo);
+        mesa = insertar.insertar("insert into MESA(NOMBRE,ACTIVO) values (?,1)", prefijo);
+        assertThat(leer("mesas").path("items").findValues("id").stream().map(JsonNode::asLong))
+                .contains(mesa);
+        var dto = solicitud(a, "AL_ENTREGAR");
+        dto.withObject("/cabecera").put("canal", "MESA").put("mesaId", mesa);
+        var linea = (ObjectNode) dto.at("/detalles/0");
+        linea.remove("productoId");
+        linea.put("comboId", combo)
+                .put("nota", "sin sal")
+                .putArray("modificadores")
+                .add(modificador);
+        var pedido = enviar(post(API + "ventas"), dto, 201, clave());
+        long id = pedido.path("id").asLong();
+        assertThat(stock(a)).isEqualByComparingTo("8");
+        assertThat(
+                        numero(
+                                "select sum(CANT_RESERVADA) from PEDIDO_COMPONENTE where"
+                                        + " PRODUCTO_ID=?",
+                                a))
+                .isEqualTo(2);
+        var salida = nodo();
+        pagos(salida, pago("BILLETERA_QR", 118));
+        enviar(post(API + "ventas/" + id + "/cobro"), salida, 409, clave());
+        cerrar(100, 409);
+        var receta = nodo().put("nombre", prefijo).put("precioFinal", 250);
+        receta.putArray("items").add(nodo().put("productoId", b).put("cantidad", 3));
+        enviar(put(API + "combos/" + combo), receta, 200, clave());
+        var config = (ObjectNode) leer("configuracion-negocio");
+        config.remove("id");
+        config.put("tasaImpuesto", 0);
+        enviar(put(API + "configuracion-negocio"), config, 200, clave());
+        assertThat(
+                        leer("comandas").get("items").findValues("pedidoId").stream()
+                                .map(JsonNode::asLong))
+                .contains(id);
+        estado(id, "LISTO", 409);
+        entregar(id);
+        var cobrada = enviar(post(API + "ventas/" + id + "/cobro"), salida, 200, clave());
+        dinero(cobrada, "total", "118");
+        dinero(cobrada, "impuesto", "18");
+        assertThat(cobrada.at("/detalles/0/nota").asText()).isEqualTo("sin sal");
+        assertThat(cobrada.at("/detalles/0/modificadores/0/nombre").asText()).isEqualTo(prefijo);
+        assertThat(stock(a)).isEqualByComparingTo("6");
+        assertThat(stock(b)).isEqualByComparingTo("4");
+        assertThat(
+                        numero(
+                                "select count(*) from VENTA_COMPONENTE c join VENTA_DETALLE d on"
+                                    + " c.DETALLE_ID=d.ID join VENTA v on v.ID=d.VENTA_ID where"
+                                    + " v.PEDIDO_ID=? and c.PRODUCTO_ID=? and c.CANT_DESCONTADA=2",
+                                id,
+                                a))
+                .isOne();
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        assertThat(stock(a)).isEqualByComparingTo("8");
+    }
+
+    @Test
+    void canjePosteriorPermiteReversionConSaldoNegativo() throws Exception {
+        abrir();
+        long p = producto(118, 4), premio = producto(10, 3);
+        var primera = solicitud(p, "INMEDIATO");
+        pagos(primera, pago("TRANSFERENCIA", 118));
+        long id = enviar(post(API + "ventas"), primera, 201, clave()).path("id").asLong();
+        var segunda = solicitud(premio, "INMEDIATO");
+        segunda.withObject("/cabecera").put("puntosCanje", 10);
+        var conPago = segunda.deepCopy();
+        pagos(conPago, pago("EFECTIVO", 1));
+        assertThat(enviar(post(API + "ventas"), conPago, 409, clave()).path("codigo").asText())
+                .isEqualTo("TICKET_SIN_SALDO");
+        var canje = enviar(post(API + "ventas"), segunda, 201, clave());
+        assertThat(canje.get("pagos")).isEmpty();
+        assertThat(numero("select count(*) from MOV_CAJA where CAJA_ID=?", caja)).isOne();
+        dinero(canje, "descuento", "10");
+        dinero(canje, "total", "0");
+        assertThat(metrica("SALDO_PUNTOS")).isZero();
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        assertThat(metrica("SALDO_PUNTOS")).isEqualByComparingTo("-10");
+        assertThat(metrica("NUM_COMPRAS")).isEqualByComparingTo("1");
+        assertThat(
+                        numero(
+                                "select count(ULTIMA_COMPRA) from CLIENTE_METRICA where"
+                                        + " CLIENTE_ID=?",
+                                cliente))
+                .isOne();
+        assertThat(enviar(post(API + "ventas"), segunda, 409, clave()).path("codigo").asText())
+                .isEqualTo("PUNTOS_INSUFICIENTES");
+        enviar(
+                post(API + "ventas/" + canje.path("id").asLong() + "/anulacion"),
+                motivo(),
+                200,
+                clave());
+        assertThat(metrica("SALDO_PUNTOS")).isZero();
+    }
+
+    @Test
+    void cierreProtegeElArqueoHistoricoYSeExigeCajaParaVender() throws Exception {
+        long p = producto(118, 2);
+        var dto = solicitud(p, "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 120));
+        assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("CAJA_NO_ABIERTA");
+        abrir();
+        enviar(post(API + "cajas"), nodo().put("montoInicial", 0), 409, clave());
+        long id = enviar(post(API + "ventas"), dto, 201, clave()).path("id").asLong();
+        dinero(cerrar(218, 200), "diferencia", "0");
+        var antes = conteos();
+        assertThat(
+                        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 409, clave())
+                                .path("codigo")
+                                .asText())
+                .isEqualTo("CAJA_CERRADA");
+        assertThat(conteos()).isEqualTo(antes);
+        dinero(leer("cajas/" + caja), "esperado", "218");
+    }
+
+    @Test
+    void ultimaUnidadSoloSeVendeUnaVezConDosSolicitudesConcurrentes() throws Exception {
+        abrir();
+        var dto = solicitud(producto(10, 1), "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 10));
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> venta =
+                    () -> {
+                        inicio.await(5, TimeUnit.SECONDS);
+                        return mvc.perform(
+                                        post(API + "ventas")
+                                                .header("Idempotency-Key", clave())
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(dto.toString()))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus();
+                    };
+            var a = hilos.submit(venta);
+            var b = hilos.submit(venta);
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(numero("select count(*) from VENTA where CAJA_ID=?", caja)).isOne();
+    }
+
+    @Test
+    void falloEnLaSegundaReposicionRevierteTodaLaAnulacion() throws Exception {
+        abrir();
+        long primero = producto(20, 4);
+        long segundo = producto(30, 5);
+        var dto = solicitud(primero, "INMEDIATO");
+        dto.withArray("detalles").add(linea(segundo, 1));
+        pagos(dto, pago("EFECTIVO", 50));
+        long id = enviar(post(API + "ventas"), dto, 201, clave()).path("id").asLong();
+        db.update("update PRODUCTO set STOCK_ACTUAL=999999999.999 where ID=?", segundo);
+        var antes = conteos();
+        assertThat(
+                        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 409, clave())
+                                .path("codigo")
+                                .asText())
+                .isEqualTo("STOCK_FUERA_DE_RANGO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(primero)).isEqualByComparingTo("3");
+        assertThat(leer("ventas/" + id).path("estadoCobro").asText()).isEqualTo("PAGADO");
+        assertThat(metrica("TOTAL_GASTADO")).isEqualByComparingTo("50");
+        dinero(leer("cajas/abierta"), "esperado", "150");
+    }
+
+    @Test
+    void pedidoDiferidoFallidoConservaReservaYCancelarloLaLibera() throws Exception {
+        abrir();
+        long p = producto(118, 1);
+        var dto = solicitud(p, "AL_ENTREGAR");
+        dto.withObject("/cabecera").put("canal", "DELIVERY");
+        var pedido = enviar(post(API + "ventas"), dto, 201, clave());
+        assertThat(pedido.get("direccionEntrega").asText()).isEqualTo("Calle Uno");
+        long id = pedido.get("id").asLong();
+        var fisico =
+                nodo().put("nombre", prefijo)
+                        .put("categoriaId", categoria)
+                        .put("precioFinal", 118)
+                        .put("stockActual", 0)
+                        .put("stockMinimo", 0)
+                        .put("controlaStock", true);
+        assertThat(
+                        enviar(put(API + "productos/" + p), fisico, 409, clave())
+                                .path("codigo")
+                                .asText())
+                .isEqualTo("STOCK_RESERVADO");
+        var segunda = solicitud(p, "INMEDIATO");
+        pagos(segunda, pago("TARJETA", 118));
+        assertThat(enviar(post(API + "ventas"), segunda, 409, clave()).path("codigo").asText())
+                .isEqualTo("STOCK_INSUFICIENTE");
+        entregar(id);
+        var pagoInsuficiente = nodo();
+        pagos(pagoInsuficiente, pago("TARJETA", 117));
+        var antes = conteos();
+        enviar(post(API + "ventas/" + id + "/cobro"), pagoInsuficiente, 409, clave());
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(p)).isEqualByComparingTo("1");
+        assertThat(
+                        numero(
+                                "select sum(CANT_RESERVADA) from PEDIDO_COMPONENTE where"
+                                        + " PRODUCTO_ID=?",
+                                p))
+                .isOne();
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        assertThat(
+                        numero(
+                                "select sum(CANT_RESERVADA) from PEDIDO_COMPONENTE where"
+                                        + " PRODUCTO_ID=?",
+                                p))
+                .isZero();
+        dinero(cerrar(100, 200), "diferencia", "0");
+    }
+
+    @Test
+    void reintentosSimultaneosObtienenUnSoloTicket() throws Exception {
+        abrir();
+        var dto = solicitud(producto(118, 2), "INMEDIATO");
+        pagos(dto, pago("TARJETA", 118));
+        String llave = clave();
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<JsonNode> intento =
+                    () -> {
+                        inicio.await(5, TimeUnit.SECONDS);
+                        return enviar(post(API + "ventas"), dto, 201, llave);
+                    };
+            var a = hilos.submit(intento);
+            var b = hilos.submit(intento);
+            assertThat(a.get(15, TimeUnit.SECONDS)).isEqualTo(b.get(15, TimeUnit.SECONDS));
+        }
+        assertThat(numero("select count(*) from VENTA where CAJA_ID=?", caja)).isOne();
+        assertThat(numero("select count(*) from MOV_CAJA where CAJA_ID=?", caja)).isOne();
+        assertThat(metrica("SALDO_PUNTOS")).isEqualByComparingTo("10");
+    }
+
+    @Test
+    void banderasEntradaYCotizacionExoneradaParaVentaAnonima() throws Exception {
+        abrir();
+        long p = producto(10, 5);
+        var config = (ObjectNode) leer("configuracion-negocio");
+        config.remove("id");
+        config.put("tasaImpuesto", 0)
+                .put("usaMesas", false)
+                .put("usaComanda", false)
+                .put("usaDelivery", false)
+                .put("usaPuntos", false);
+        enviar(put(API + "configuracion-negocio"), config, 200, clave());
+        var dto = solicitud(p, "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 20));
+        dto.withObject("/cabecera").put("canal", "DELIVERY");
+        enviar(post(API + "ventas"), dto, 409, clave());
+        dto.withObject("/cabecera").put("canal", "MESA").put("mesaId", 1);
+        enviar(post(API + "ventas"), dto, 409, clave());
+        dto.withObject("/cabecera").remove("mesaId");
+        dto.withObject("/cabecera")
+                .put("canal", "MOSTRADOR")
+                .put("descuento", 2)
+                .remove("clienteId");
+        mvc.perform(
+                        post(API + "ventas")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(dto.toString()))
+                .andExpect(status().isBadRequest());
+        var linea = (ObjectNode) dto.at("/detalles/0");
+        linea.put("comboId", 1);
+        enviar(post(API + "ventas"), dto, 400, clave());
+        linea.remove("comboId");
+        var venta = enviar(post(API + "ventas"), dto, 201, clave());
+        dinero(venta, "bruto", "10");
+        dinero(venta, "subtotal", "8");
+        dinero(venta, "impuesto", "0");
+        dinero(venta, "vuelto", "12");
+        assertThat(venta.path("clienteId").isNull()).isTrue();
+        assertThat(venta.path("estadoServicio").asText()).isEqualTo("ENTREGADO");
+        assertThat(numero("select count(*) from CLIENTE_METRICA where CLIENTE_ID=?", cliente))
+                .isZero();
+    }
+
+    @Test
+    void restriccionOracleEnCrmRevierteInclusoLosAsientosDeCaja() throws Exception {
+        abrir();
+        long p = producto(118, 2);
+        db.update(
+                "insert into CLIENTE_METRICA (CLIENTE_ID,NUM_COMPRAS,TOTAL_GASTADO,SALDO_PUNTOS)"
+                    + " values (?,0,0,999999999999)",
+                cliente);
+        var antes = conteos();
+        var dto = solicitud(p, "INMEDIATO");
+        pagos(dto, pago("TARJETA", 80), pago("EFECTIVO", 50));
+        assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("LIMITE_NUMERICO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(p)).isEqualByComparingTo("2");
+        assertThat(metrica("SALDO_PUNTOS")).isEqualByComparingTo("999999999999");
+        assertThat(metrica("TOTAL_GASTADO")).isZero();
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void cierreYAnulacionConcurrentesDejanUnArqueoConciliado() throws Exception {
+        abrir();
+        long productoId = producto(118, 1);
+        var dto = solicitud(productoId, "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 118));
+        long pedidoId = enviar(post(API + "ventas"), dto, 201, clave()).path("id").asLong();
+        var inicio = new CyclicBarrier(2);
+        int estado;
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            var cierre =
+                    hilos.submit(
+                            () -> {
+                                inicio.await(5, TimeUnit.SECONDS);
+                                return cerrar(100, 200);
+                            });
+            var anulacion =
+                    hilos.submit(
+                            () -> {
+                                inicio.await(5, TimeUnit.SECONDS);
+                                return mvc.perform(
+                                                post(API + "ventas/" + pedidoId + "/anulacion")
+                                                        .header("Idempotency-Key", clave())
+                                                        .contentType(MediaType.APPLICATION_JSON)
+                                                        .content(motivo().toString()))
+                                        .andReturn()
+                                        .getResponse()
+                                        .getStatus();
+                            });
+            var arqueo = cierre.get(15, TimeUnit.SECONDS);
+            estado = anulacion.get(15, TimeUnit.SECONDS);
+            assertThat(estado).isIn(200, 409);
+            dinero(arqueo, "esperado", estado == 200 ? "100" : "218");
+            dinero(arqueo, "diferencia", estado == 200 ? "0" : "-118");
+        }
+        assertThat(stock(productoId)).isEqualByComparingTo(estado == 200 ? "1" : "0");
+        assertThat(metrica("NUM_COMPRAS")).isEqualByComparingTo(estado == 200 ? "0" : "1");
+        assertThat(leer("cajas/" + caja).path("estado").asText()).isEqualTo("CERRADA");
+    }
+
+    private List<Long> conteos() {
+        return List.of(
+                        "PEDIDO",
+                        "PEDIDO_DETALLE",
+                        "PEDIDO_DET_MOD",
+                        "PEDIDO_COMPONENTE",
+                        "VENTA",
+                        "VENTA_DETALLE",
+                        "VENTA_COMPONENTE",
+                        "VENTA_DET_MOD",
+                        "VENTA_PAGO",
+                        "MOV_CAJA",
+                        "MOV_PUNTOS",
+                        "CLIENTE_METRICA",
+                        "SOLICITUD_POS")
+                .stream()
+                .map(t -> numero("select count(*) from " + t))
+                .toList();
+    }
+
+    private void abrir() throws Exception {
+        caja =
+                enviar(post(API + "cajas"), nodo().put("montoInicial", 100), 201, clave())
+                        .path("id")
+                        .asLong();
+    }
+
+    private JsonNode cerrar(int contado, int status) throws Exception {
+        return enviar(
+                post(API + "cajas/" + caja + "/cierre"),
+                nodo().put("contado", contado),
+                status,
+                clave());
+    }
+
+    private void movimiento(String tipo, int importe) throws Exception {
+        enviar(
+                post(API + "cajas/" + caja + "/movimientos"),
+                nodo().put("tipo", tipo).put("importe", importe).put("motivo", "Ajuste de prueba"),
+                201,
+                clave());
+    }
+
+    private void estado(long id, String estado, int status) throws Exception {
+        enviar(
+                patch(API + "ventas/" + id + "/estado"),
+                nodo().put("estado", estado),
+                status,
+                clave());
+    }
+
+    private void entregar(long id) throws Exception {
+        estado(id, "EN_PREPARACION", 200);
+        estado(id, "LISTO", 200);
+        estado(id, "ENTREGADO", 200);
+    }
+
+    private long producto(int precio, int stock) {
+        long id =
+                insertar.insertar(
+                        """
+                        insert into PRODUCTO(NOMBRE,CATEGORIA_ID,PRECIO_FINAL,CONTROLA_STOCK,STOCK_ACTUAL,STOCK_MINIMO,ACTIVO)
+                        values (?,?,?,1,?,0,1)
+                        """,
+                        prefijo,
+                        categoria,
+                        precio,
+                        stock);
+        productos.add(id);
+        return id;
+    }
+
+    private long numero(String sql, Object... args) {
+        return db.queryForObject(sql, Long.class, args);
+    }
+
+    private BigDecimal stock(long p) {
+        return db.queryForObject(
+                "select STOCK_ACTUAL from PRODUCTO where ID=?", BigDecimal.class, p);
+    }
+
+    private BigDecimal metrica(String campo) {
+        return db.queryForObject(
+                "select " + campo + " from CLIENTE_METRICA where CLIENTE_ID=?",
+                BigDecimal.class,
+                cliente);
+    }
+
+    private void dinero(JsonNode n, String campo, String esperado) {
+        assertThat(n.get(campo).decimalValue()).isEqualByComparingTo(esperado);
+    }
+
+    private ObjectNode solicitud(long p, String modalidad) {
+        var dto = nodo();
+        dto.putObject("cabecera")
+                .put("clienteId", cliente)
+                .put("modalidad", modalidad)
+                .put("canal", "MOSTRADOR");
+        dto.putArray("detalles").add(linea(p, 1));
+        dto.putArray("pagos");
+        return dto;
+    }
+
+    private ObjectNode linea(long p, int cantidad) {
+        return nodo().put("productoId", p).put("cantidad", cantidad);
+    }
+
+    private ObjectNode pago(String metodo, int recibido) {
+        return nodo().put("metodo", metodo).put("recibido", recibido);
+    }
+
+    private void pagos(ObjectNode dto, ObjectNode... pagos) {
+        dto.putArray("pagos").addAll(List.of(pagos));
+    }
+
+    private ObjectNode motivo() {
+        return nodo().put("motivo", "Solicitud de prueba");
+    }
+
+    private ObjectNode nodo() {
+        return json.createObjectNode();
+    }
+
+    private String clave() {
+        return prefijo + UUID.randomUUID().toString().substring(0, 16);
+    }
+
+    private JsonNode leer(String ruta) throws Exception {
+        return json.readTree(
+                mvc.perform(get(API + ruta))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsByteArray());
+    }
+
+    private JsonNode enviar(
+            MockHttpServletRequestBuilder peticion, ObjectNode dto, int status, String clave)
+            throws Exception {
+        return json.readTree(
+                mvc.perform(
+                                peticion.header("Idempotency-Key", clave)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(dto.toString()))
+                        .andExpect(status().is(status))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsByteArray());
+    }
+}

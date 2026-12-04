@@ -89,6 +89,10 @@ public class ApiExceptionHandler {
                 if (sql.getErrorCode() == 1) {
                     return error(HttpStatus.CONFLICT, "DUPLICADO", "El registro ya existe.", List.of(), req, ex);
                 }
+                if (sql.getErrorCode() == 1438) {
+                    return error(HttpStatus.CONFLICT, "LIMITE_NUMERICO", "El acumulado excede el rango permitido.",
+                            List.of(), req, ex);
+                }
                 if (sql.getErrorCode() == 2292) {
                     return error(HttpStatus.CONFLICT, "RECURSO_EN_USO", "Existen registros dependientes.",
                             List.of(), req, ex);

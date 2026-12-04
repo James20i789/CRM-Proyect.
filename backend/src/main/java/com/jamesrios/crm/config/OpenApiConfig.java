@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 @OpenAPIDefinition(info = @Info(title = "CRM + Gestión de Ventas", version = "v1",
-        description = "U1.S1–S3 · Salud de Oracle, configuración del negocio, CRM y catálogo"))
+        description = "U1.S1–S4 · Configuración, CRM, catálogo, caja y ventas transaccionales"))
 public class OpenApiConfig {
     @Bean
     OpenApiCustomizer erroresDeMaestros() {
@@ -42,6 +42,27 @@ public class OpenApiConfig {
                 }
                 error(respuestas, "503", "Oracle indisponible");
                 error(respuestas, "500", "Error interno");
+            });
+        });
+    }
+
+    @Bean
+    OpenApiCustomizer contratoPos() {
+        return api -> api.getPaths().forEach((ruta, path) -> {
+            if (!(ruta.startsWith("/api/v1/cajas") || ruta.startsWith("/api/v1/ventas")
+                    || ruta.equals("/api/v1/mesas") || ruta.equals("/api/v1/comandas"))) {
+                return;
+            }
+            path.readOperationsMap().forEach((metodo, operacion) -> {
+                var respuestas = operacion.getResponses();
+                if (metodo != PathItem.HttpMethod.GET || ruta.contains("{id}")) {
+                    error(respuestas, "400", "Entrada inválida");
+                    error(respuestas, "404", "Recurso o referencia inexistente");
+                }
+                if (metodo != PathItem.HttpMethod.GET || ruta.endsWith("/abierta")) {
+                    error(respuestas, "409", "Estado de negocio incompatible o clave reutilizada");
+                }
+                error(respuestas, "503", "Oracle indisponible");
             });
         });
     }

@@ -1,0 +1,128 @@
+package com.jamesrios.crm.service.pos;
+
+import com.jamesrios.crm.dto.request.pos.VentaDetalleRequestDTO;
+import com.jamesrios.crm.entity.*;
+import com.jamesrios.crm.exception.*;
+import com.jamesrios.crm.repository.*;
+import com.jamesrios.crm.repository.pos.DetallePosRepository;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.*;
+import java.util.*;
+
+@Service
+@Transactional(propagation = Propagation.MANDATORY)
+public class InventarioPosService {
+    private final ProductoRepository productos;
+    private final ComboRepository combos;
+    private final ModificadorRepository modificadores;
+    private final DetallePosRepository detalles;
+
+    public InventarioPosService(
+            ProductoRepository productos,
+            ComboRepository combos,
+            ModificadorRepository modificadores,
+            DetallePosRepository detalles) {
+        this.productos = productos;
+        this.combos = combos;
+        this.modificadores = modificadores;
+        this.detalles = detalles;
+    }
+
+    public void reservar(long pedido, List<VentaDetalleRequestDTO> lineas) {
+        var idsCombos = new TreeSet<Long>();
+        var idsProductos = new TreeSet<Long>();
+        for (var linea : lineas) {
+            if (linea.comboId() != null) {
+                idsCombos.add(linea.comboId());
+            } else {
+                idsProductos.add(linea.productoId());
+            }
+        }
+        Map<Long, Combo> recetas = new HashMap<>();
+        for (long id : idsCombos) {
+            Combo combo = combos.bloquearActivo(id, "combo");
+            recetas.put(id, combo);
+            combo.getItems().forEach(i -> idsProductos.add(i.getProducto().getId()));
+        }
+        Map<Long, Producto> catalogo = new HashMap<>();
+        for (long id : idsProductos) {
+            catalogo.put(id, productos.bloquearActivo(id, "producto"));
+        }
+        for (var linea : lineas) {
+            if (linea.comboId() == null) {
+                var p = catalogo.get(linea.productoId());
+                long id = guardarLinea(pedido, linea, p.getNombre(), p.getPrecioFinal());
+                reservarProducto(id, p, linea.cantidad());
+            } else {
+                var combo = recetas.get(linea.comboId());
+                long id = guardarLinea(pedido, linea, combo.getNombre(), combo.getPrecioFinal());
+                for (var item : combo.getItems()) {
+                    reservarProducto(
+                            id,
+                            catalogo.get(item.getProducto().getId()),
+                            item.getCantidad().multiply(linea.cantidad()));
+                }
+            }
+        }
+    }
+
+    private long guardarLinea(
+            long pedido, VentaDetalleRequestDTO linea, String nombre, BigDecimal precio) {
+        var importe = precio.multiply(linea.cantidad()).setScale(2, RoundingMode.HALF_UP);
+        CajaService.comprobarImporte(importe);
+        long id =
+                detalles.linea(
+                        pedido,
+                        linea.productoId(),
+                        linea.comboId(),
+                        nombre,
+                        linea.cantidad(),
+                        precio,
+                        importe,
+                        linea.nota());
+        if (linea.modificadores() != null) {
+            for (long modificadorId : linea.modificadores()) {
+                var mod = modificadores.bloquearActivo(modificadorId, "modificador");
+                detalles.modificador(id, mod.getId(), mod.getNombre());
+            }
+        }
+        return id;
+    }
+
+    private void reservarProducto(long detalle, Producto producto, BigDecimal unidades) {
+        if (unidades.stripTrailingZeros().scale() > 3
+                || unidades.compareTo(new BigDecimal("999999999.999")) > 0) {
+            throw new ConflictoNegocioException(
+                    "CANTIDAD_FUERA_DE_RANGO", "La receta requiere una cantidad no representable.");
+        }
+        var reserva = producto.isControlaStock() ? unidades : BigDecimal.ZERO;
+        if (producto.isControlaStock()
+                && producto.getStockActual()
+                                .subtract(detalles.reservado(producto.getId()))
+                                .compareTo(reserva)
+                        < 0) {
+            throw new ConflictoNegocioException(
+                    "STOCK_INSUFICIENTE", "Stock insuficiente para " + producto.getNombre() + ".");
+        }
+        detalles.componente(detalle, producto.getId(), unidades, reserva);
+    }
+
+    public void consumir(long pedido) {
+        for (var r : detalles.reservas(pedido)) {
+            var p = productos.bloquearActivo(r.productoId(), "producto");
+            p.descontarStock(r.cantidad());
+        }
+        detalles.liberar(pedido);
+    }
+
+    public void reponer(long venta) {
+        for (var r : detalles.descontadas(venta)) {
+            var p = productos.bloquear(r.productoId()).orElseThrow();
+            p.reponerStock(r.cantidad());
+        }
+    }
+}

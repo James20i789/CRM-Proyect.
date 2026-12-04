@@ -1,14 +1,16 @@
 package com.jamesrios.crm.service;
 
 import com.jamesrios.crm.dto.request.ProductoRequestDTO;
-import com.jamesrios.crm.dto.response.ProductoResponseDTO;
 import com.jamesrios.crm.dto.response.ListaProductoResponseDTO;
+import com.jamesrios.crm.dto.response.ProductoResponseDTO;
 import com.jamesrios.crm.entity.Producto;
 import com.jamesrios.crm.exception.ConflictoNegocioException;
 import com.jamesrios.crm.mapper.MaestrosMapper;
-import com.jamesrios.crm.repository.ProductoRepository;
 import com.jamesrios.crm.repository.CategoriaRepository;
 import com.jamesrios.crm.repository.ComboRepository;
+import com.jamesrios.crm.repository.ProductoRepository;
+import com.jamesrios.crm.repository.pos.DetallePosRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,8 +21,10 @@ public class ProductoService {
     private final MaestrosMapper mapper;
     private final CategoriaRepository categorias;
     private final ComboRepository combos;
+    private final DetallePosRepository reservas;
 
-    public ProductoService(ProductoRepository registros, MaestrosMapper mapper, CategoriaRepository categorias, ComboRepository combos) {
+    public ProductoService(ProductoRepository registros, MaestrosMapper mapper, CategoriaRepository categorias, ComboRepository combos, DetallePosRepository reservas) {
+        this.reservas = reservas;
         this.registros = registros;
         this.mapper = mapper;
         this.categorias = categorias;
@@ -46,6 +50,10 @@ public class ProductoService {
     @Transactional
     public ProductoResponseDTO reemplazar(long id, ProductoRequestDTO dto) {
         var registro = registros.bloquearActivo(id, "producto");
+        var reservado = reservas.reservado(id);
+        if (reservado.signum() > 0 && (!dto.controlaStock() || dto.stockActual().compareTo(reservado) < 0)) {
+            throw new ConflictoNegocioException("STOCK_RESERVADO", "El pedido pendiente necesita este stock.");
+        }
         aplicar(registro, dto);
         registros.flush();
         return mapper.respuesta(registro);
@@ -54,6 +62,9 @@ public class ProductoService {
     @Transactional
     public void desactivar(long id) {
         var registro = registros.bloquearActivo(id, "producto");
+        if (reservas.reservado(id).signum() > 0) {
+            throw new ConflictoNegocioException("STOCK_RESERVADO", "El producto tiene reservas pendientes.");
+        }
         if (combos.existsByItems_Producto_IdAndActivoTrue(id)) {
             throw new ConflictoNegocioException("PRODUCTO_EN_USO", "El producto pertenece a un combo activo.");
         }

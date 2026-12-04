@@ -1,0 +1,110 @@
+@baseUrl = http://localhost:8080/api/v1
+@lote = gate3-demo-01
+
+# REST Client. Ejecutar en orden en un esquema de pruebas con la semilla inicial y caja cerrada.
+# Cambiar lote para una nueva corrida. Conservar la clave al reintentar una escritura POS.
+
+### Categoría de prueba
+# @name categoriaF3
+POST {{baseUrl}}/categorias
+Content-Type: application/json
+
+{"nombre":"Categoría {{lote}}"}
+
+### Producto con impuesto incluido y cinco unidades físicas
+# @name productoF3
+POST {{baseUrl}}/productos
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoriaF3.response.body.$.id}},"precioFinal":118,"controlaStock":true,"stockActual":5,"stockMinimo":1}
+
+### Abrir caja
+# @name cajaF3
+POST {{baseUrl}}/cajas
+Content-Type: application/json
+Idempotency-Key: {{lote}}-abrir
+
+{"montoInicial":100}
+
+### Consultar caja activa
+GET {{baseUrl}}/cajas/abierta
+
+### Ingreso manual justificado
+POST {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/movimientos
+Content-Type: application/json
+Idempotency-Key: {{lote}}-manual
+
+{"tipo":"INGRESO","importe":5,"motivo":"Aporte para cambio"}
+
+### Cobro inmediato mixto
+# @name ventaF3
+POST {{baseUrl}}/ventas
+Content-Type: application/json
+Idempotency-Key: {{lote}}-venta
+
+{
+  "cabecera":{"cajaId":{{cajaF3.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"INMEDIATO"},
+  "detalles":[{"productoId":{{productoF3.response.body.$.id}},"cantidad":1,"nota":"Para llevar"}],
+  "pagos":[{"metodo":"TARJETA","recibido":80},{"metodo":"EFECTIVO","recibido":50}]
+}
+
+### Consultar ticket y vuelto
+GET {{baseUrl}}/ventas/{{ventaF3.response.body.$.id}}
+
+### Abrir pedido con cobro al entregar
+# @name pedidoF3
+POST {{baseUrl}}/ventas
+Content-Type: application/json
+Idempotency-Key: {{lote}}-pedido
+
+{
+  "cabecera":{"cajaId":{{cajaF3.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"AL_ENTREGAR"},
+  "detalles":[{"productoId":{{productoF3.response.body.$.id}},"cantidad":1}],
+  "pagos":[]
+}
+
+### Entregar en mostrador con comanda desactivada
+PATCH {{baseUrl}}/ventas/{{pedidoF3.response.body.$.id}}/estado
+Content-Type: application/json
+Idempotency-Key: {{lote}}-entrega
+
+{"estado":"ENTREGADO"}
+
+### Cobrar el pedido entregado
+POST {{baseUrl}}/ventas/{{pedidoF3.response.body.$.id}}/cobro
+Content-Type: application/json
+Idempotency-Key: {{lote}}-cobro
+
+{"pagos":[{"metodo":"TRANSFERENCIA","recibido":118}]}
+
+### Anular el cobro mixto en su caja original
+POST {{baseUrl}}/ventas/{{ventaF3.response.body.$.id}}/anulacion
+Content-Type: application/json
+Idempotency-Key: {{lote}}-anular
+
+{"motivo":"Devolución completa"}
+
+### Consultas operativas
+GET {{baseUrl}}/ventas
+
+### Mesas activas
+GET {{baseUrl}}/mesas
+
+### Pedidos de cocina
+GET {{baseUrl}}/comandas
+
+### Libro de movimientos
+GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/movimientos
+
+### Arqueo y cierre
+POST {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/cierre
+Content-Type: application/json
+Idempotency-Key: {{lote}}-cierre
+
+{"contado":105}
+
+### Caja cerrada
+GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}
+
+### Listado de cajas
+GET {{baseUrl}}/cajas

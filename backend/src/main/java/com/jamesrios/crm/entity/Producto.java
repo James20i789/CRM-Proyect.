@@ -1,8 +1,12 @@
 package com.jamesrios.crm.entity;
 
+import com.jamesrios.crm.exception.ConflictoNegocioException;
+
 import jakarta.persistence.*;
-import java.math.BigDecimal;
+
 import org.hibernate.type.NumericBooleanConverter;
+
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "PRODUCTO")
@@ -31,6 +35,21 @@ public class Producto extends MaestroActivo {
         this.controlaStock = controlaStock;
         this.stockActual = stockActual;
         this.stockMinimo = stockMinimo;
+    }
+
+    public void descontarStock(BigDecimal cantidad) {
+        if (stockActual.compareTo(cantidad) < 0) {
+            throw new ConflictoNegocioException("STOCK_INSUFICIENTE", "Stock físico insuficiente.");
+        }
+        stockActual = stockActual.subtract(cantidad);
+    }
+
+    public void reponerStock(BigDecimal cantidad) {
+        var nuevoStock = stockActual.add(cantidad);
+        if (nuevoStock.compareTo(new BigDecimal("999999999.999")) > 0) {
+            throw new ConflictoNegocioException("STOCK_FUERA_DE_RANGO", "La reposición supera la capacidad de stock.");
+        }
+        stockActual = nuevoStock;
     }
 
     public Categoria getCategoria() { return categoria; }
