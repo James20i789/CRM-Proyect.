@@ -8,7 +8,8 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F2 · U1.S2–S3 | CRUD de categorías, clientes, productos, combos con receta y modificadores | Disponible |
 | F3 · U1.S4 | Caja, POS, cocina, reservas, cobros mixtos, puntos, métricas CRM y anulación atómica | Disponible |
 | F4 · U1.S5–S6 | Perfil 360°, segmentación, reportes y CORS | Disponible |
-| F5–F6 · U2 | SPA Angular 21 LTS con CSS por componente, JWT, BCrypt y permisos por rol | Planificado |
+| F5 · U2.S1–S3 | SPA Angular 21 LTS, catálogo y CRM, POS, caja, dashboard y reportes | Disponible |
+| F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Planificado |
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Planificado |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
@@ -119,6 +120,30 @@ Puedes ajustar estos umbrales en la fila del negocio de `REGLA_CRM` desde SQL De
 
 **Integración Angular.** CORS admite el origen exacto `http://localhost:4200` en `/api/v1/**`, incluida la cabecera `Idempotency-Key` del POS. El navegador puede leer `Location` y `X-Trace-Id`. Las consultas registran el nombre de operación, su duración y el identificador de traza. [Ejemplos HTTP de Fase 4](backend/http/fase-4.http)
 
+## Ejecutar la SPA Angular
+
+Con la API de Fase 4 conectada a Oracle, abre otra terminal en `frontend/`. Usa Node.js 22.12 o posterior de la rama 22, o Node.js 24 LTS. La aplicación usa Angular 21.2.27, Angular CLI 21.2.32, TypeScript estricto y CSS por componente.
+
+```sh
+npm ci
+npm start
+```
+
+Abre `http://localhost:4200`. El servidor de Angular reenvía las peticiones relativas a `/api/v1` al backend en `http://localhost:8080`. Si la API escucha en otro puerto, por ejemplo 8090, inicia la SPA con `CRM_API_TARGET=http://localhost:8090 npm start`.
+
+| Vista | Operaciones |
+|---|---|
+| Dashboard y reportes | Ingresos, tickets, medios de pago, consumo de productos y reposición. El dashboard ofrece periodos de 7, 14 y 30 días. El filtro «Hasta» incluye el día elegido en pantalla. |
+| Clientes | Alta, edición, baja, búsqueda por texto y segmento, alertas de seguimiento y ficha lateral 360° con historial, frecuencia, puntos y preferencias. |
+| Catálogo | Categorías, productos con stock opcional, combos con receta editable y modificadores. La API comprueba dependencias y comunica conflictos con un identificador de traza. |
+| Punto de venta | Selección de cliente, canal, productos y combos, cantidades, notas, modificadores, descuentos y puntos. El cobro acepta varios medios y muestra el vuelto antes de confirmar. |
+| Ventas, mesas y comandas | Detalle de tickets, avance de preparación y entrega, cobro diferido y anulación. Las funciones disponibles dependen de la configuración en Oracle. |
+| Caja | Apertura, movimientos justificados, consulta del libro y cierre con efectivo esperado, contado y diferencia. |
+
+Para comprobar una venta mixta en un esquema de prueba, abre caja con 100, registra un producto de 118 con tasa de 18 % y selecciona un cliente. Asigna 80 a tarjeta y 50 recibidos en efectivo. El comprobante debe mostrar base 100, impuesto 18 y vuelto 12. La ficha del cliente y el resumen de ventas deben reflejar 118. El efectivo esperado en caja será 138 antes de otros movimientos.
+
+Ejecuta `npm run build` para generar la distribución en `frontend/dist/crm/browser/`. Al servir ese directorio usa una ruta de respaldo a `index.html` para la navegación de Angular y reenvía `/api/` al backend. La fuente y los iconos se sirven con la aplicación.
+
 ## Pruebas reproducibles
 
 Desde `backend/`, ejecuta `mvn clean verify` para comprobar Swagger, OpenAPI, parámetros inválidos y respuestas de la API con Oracle indisponible.
@@ -131,7 +156,7 @@ Para el gate completo, usa un esquema de pruebas, aplica los cinco scripts en el
 |---|---|
 | `database/oracle/` | DDL inicial, semilla y migraciones de catálogo, caja, ventas y reglas de segmentación |
 | `backend/` | API REST por capas, perfiles, colección HTTP y pruebas JUnit/MockMvc |
-| `frontend/` | Directorio reservado para la SPA de U2 |
+| `frontend/` | SPA Angular. `core/` contiene los contratos y servicios, `shared/` los controles comunes, `layout/` la navegación y `features/` las pantallas, bajo `src/app/`. |
 
 ## Autor
 

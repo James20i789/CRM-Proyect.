@@ -1,0 +1,29 @@
+dialog {
+  border: 1px solid var(--linea);
+  border-radius: 17px;
+  width: min(590px, 94vw);
+  max-height: 88dvh;
+  color: var(--tinta);
+  padding: 24px;
+  background: white;
+  box-shadow: 0 24px 95px #0e302f30;
+}
+dialog::backdrop {
+  background: #11292366;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+header h2 {
+  margin: 0;
+}
+dialog.lateral {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(550px, 96vw);
+  border-radius: 16px 0 0 16px;
+}

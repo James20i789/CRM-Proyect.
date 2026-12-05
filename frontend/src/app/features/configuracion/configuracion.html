@@ -1,0 +1,97 @@
+<div class="cab">
+  <div>
+    <h1>Configuración</h1>
+    <p>Perfil del negocio y funciones disponibles en el punto de venta.</p>
+  </div>
+</div>
+<app-estado
+  [error]="error()"
+  [aviso]="aviso()"
+  [cargando]="cargando()"
+  [reintento]="true"
+  (reintentar)="actualizar()"
+/>
+@if (modelo; as m) {
+  <form class="pila contenedor-form" #form="ngForm" (ngSubmit)="guardar()">
+    <section class="panel">
+      <div class="cardhead"><h2>Datos del negocio</h2></div>
+      <div class="formgrid">
+        <label
+          >Nombre comercial<input
+            name="nombre"
+            [(ngModel)]="m.nombreComercial"
+            required
+            maxlength="120" /></label
+        ><label
+          >Rubro<select aria-label="Rubro" name="rubro" [(ngModel)]="m.rubro">
+            @for (r of rubros; track r) {
+              <option [value]="r">{{ etiqueta(r) }}</option>
+            }
+          </select></label
+        >
+        <label
+          >Moneda ISO<input
+            name="moneda"
+            [(ngModel)]="m.moneda"
+            pattern="[A-Z]{3}"
+            required
+            maxlength="3" /></label
+        ><label
+          >Impuesto (%)<input
+            type="number"
+            min="0"
+            max="100"
+            step=".01"
+            name="tasa"
+            [(ngModel)]="m.tasaImpuesto"
+            required /></label
+        ><label
+          >Prefijo de ticket<input
+            name="prefijo"
+            [(ngModel)]="m.prefijoTicket"
+            pattern="[A-Z0-9]{1,12}"
+            required /></label
+        ><label>Zona horaria<input name="zona" [(ngModel)]="m.zonaHoraria" required /></label>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="cardhead"><h2>Funciones del negocio</h2></div>
+      <div class="funciones">
+        <label class="check"><input type="checkbox" name="mesas" [(ngModel)]="m.usaMesas" />Mesas</label
+        ><label class="check"
+          ><input type="checkbox" name="comanda" [(ngModel)]="m.usaComanda" />Comanda de cocina</label
+        ><label class="check"
+          ><input type="checkbox" name="delivery" [(ngModel)]="m.usaDelivery" />Delivery</label
+        ><label class="check"
+          ><input type="checkbox" name="puntos" [(ngModel)]="m.usaPuntos" />Programa de puntos</label
+        >
+      </div>
+      @if (m.usaPuntos) {
+        <div class="formgrid seccion">
+          <label
+            >Gasto sin impuesto por punto<input
+              type="number"
+              min=".01"
+              step=".01"
+              required
+              name="gasto"
+              [(ngModel)]="m.gastoPorPunto" /></label
+          ><label
+            >Valor de canje por punto<input
+              type="number"
+              min=".01"
+              step=".01"
+              required
+              name="valor"
+              [(ngModel)]="m.valorPunto"
+          /></label>
+        </div>
+      }
+    </section>
+    <div class="pie">
+      <button class="btn primario" [disabled]="guardando() || form.invalid">
+        Guardar configuración
+      </button>
+    </div>
+  </form>
+}

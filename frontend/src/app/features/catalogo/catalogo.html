@@ -1,0 +1,224 @@
+<div class="cab">
+  <div>
+    <h1>{{ titulos[0] }}</h1>
+    <p>{{ titulos[2] }}</p>
+  </div>
+  <button class="btn primario" (click)="editar()" [disabled]="cargando()">
+    <app-icono nombre="mas" /> Crear {{ titulos[1].toLowerCase() }}
+  </button>
+</div>
+<app-estado
+  [cargando]="cargando()"
+  [error]="modal ? '' : error()"
+  [aviso]="aviso()"
+  [reintento]="true"
+  (reintentar)="actualizar()"
+/>
+<section class="panel">
+  <div class="cardhead">
+    <div class="busqueda">
+      <app-icono nombre="buscar" /><input
+        aria-label="Buscar en el catálogo"
+        placeholder="Buscar por nombre…"
+        [(ngModel)]="texto"
+      />
+    </div>
+    @if (tipo === 'productos') {
+      <label class="check"><input type="checkbox" [(ngModel)]="soloBajo" /> Solo stock bajo</label>
+    }
+    <span class="muted">{{ visibles.length }} registros</span>
+  </div>
+  <div class="tabla">
+    <table>
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          @if (tipo === 'productos') {
+            <th>Categoría</th>
+            <th>Stock</th>
+          }
+          @if (tipo === 'combos') {
+            <th>Receta</th>
+          }
+          @if (tipo === 'combos' || tipo === 'productos') {
+            <th>Precio final</th>
+          }
+          <th class="derecha">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (f of visibles; track f.id) {
+          <tr>
+            <td>
+              <b>{{ f.nombre }}</b>
+            </td>
+            @if ('categoriaNombre' in f) {
+              <td>{{ f.categoriaNombre }}</td>
+              <td>
+                @if (f.controlaStock) {
+                  <span class="etiqueta" [class.aviso]="f.stockBajo"
+                    >{{ f.stockActual }} ud.
+                    @if (f.stockBajo) {
+                      · Stock bajo
+                    }
+                  </span>
+                } @else {
+                  Libre
+                }
+              </td>
+            }
+            @if ('items' in f) {
+              <td>
+                @for (i of f.items; track i.productoId) {
+                  <small class="bloque">{{ i.cantidad }} × {{ i.productoNombre }}</small>
+                }
+              </td>
+            }
+            @if ('precioFinal' in f) {
+              <td>{{ negocio.moneda(f.precioFinal) }}</td>
+            }
+            <td class="derecha">
+              <button class="iconbtn" (click)="editar(f)" [attr.aria-label]="'Editar ' + f.nombre">
+                <app-icono nombre="editar" [tam]="15" />
+              </button>
+              <button class="iconbtn" (click)="baja(f)" [attr.aria-label]="'Desactivar ' + f.nombre">
+                <app-icono nombre="borrar" [tam]="15" />
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="vacio">Sin registros para esta selección.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+@if (modal) {
+  <app-dialogo
+    [titulo]="
+      (modal === 'baja' ? 'Desactivar' : id ? 'Editar' : 'Crear') + ' ' + titulos[1].toLowerCase()
+    "
+    [ocupado]="guardando()"
+    (cerrar)="modal = ''"
+    ><app-estado [error]="error()" />
+    @if (modal === 'baja') {
+      <p>
+        ¿Desactivar <b>{{ nombre }}</b> del catálogo?
+      </p>
+      <div class="pie">
+        <button class="btn" (click)="modal = ''" [disabled]="guardando()">Cancelar</button
+        ><button class="btn peligro" (click)="desactivar()" [disabled]="guardando()">Desactivar</button>
+      </div>
+    } @else {
+      <form #form="ngForm" (ngSubmit)="guardar()">
+        <div class="formgrid">
+          <label class="ancho"
+            >Nombre<input
+              name="nombre"
+              [(ngModel)]="nombre"
+              required
+              [maxlength]="tipo === 'productos' || tipo === 'combos' ? 120 : 80"
+          /></label>
+          @if (tipo === 'productos') {
+            <label
+              >Categoría<select aria-label="Categoría" name="categoria" [(ngModel)]="categoriaId" required>
+                <option [ngValue]="null">Seleccionar categoría</option>
+                @for (c of categorias; track c.id) {
+                  <option [ngValue]="c.id">{{ c.nombre }}</option>
+                }
+              </select></label
+            >
+          }
+          @if (tipo === 'productos' || tipo === 'combos') {
+            <label
+              >Precio final<input
+                type="number"
+                step=".01"
+                min="0"
+                max="99999999.99"
+                name="precio"
+                [(ngModel)]="precio"
+                required
+            /></label>
+          }
+          @if (tipo === 'productos') {
+            <label class="check ancho"
+              ><input type="checkbox" name="controla" [(ngModel)]="controla" />Controlar stock</label
+            ><label
+              >Stock actual<input
+                type="number"
+                step=".001"
+                min="0"
+                name="stock"
+                [(ngModel)]="stock"
+                required /></label
+            ><label
+              >Stock mínimo<input
+                type="number"
+                step=".001"
+                min="0"
+                name="minimo"
+                [(ngModel)]="minimo"
+                required
+            /></label>
+            @if (!categorias.length) {
+              <p class="ancho sub">Crea una categoría activa para registrar productos.</p>
+            }
+          }
+          @if (tipo === 'combos') {
+            <div class="ancho pila">
+              <h3>Receta</h3>
+              @for (i of items; track i; let n = $index) {
+                <div class="ingrediente">
+                  <label
+                    >Producto<select aria-label="Producto" [name]="'producto' + n" [(ngModel)]="i.productoId" required>
+                      <option [ngValue]="null">Seleccionar</option>
+                      @for (p of productos; track p.id) {
+                        <option [ngValue]="p.id">{{ p.nombre }}</option>
+                      }
+                    </select></label
+                  ><label
+                    >Cantidad<input
+                      type="number"
+                      [name]="'cantidad' + n"
+                      min=".001"
+                      step=".001"
+                      required
+                      [(ngModel)]="i.cantidad" /></label
+                  ><button
+                    type="button"
+                    class="iconbtn"
+                    aria-label="Quitar ingrediente"
+                    (click)="items.splice(n, 1)"
+                  >
+                    <app-icono nombre="menos" />
+                  </button>
+                </div>
+              }
+              <button type="button" class="btn" (click)="items.push({ productoId: null, cantidad: 1 })">
+                Agregar producto
+              </button>
+              @if (!recetaValida) {
+                <small class="muted"
+                  >La receta requiere productos distintos con cantidad positiva.</small
+                >
+              }
+            </div>
+          }
+        </div>
+        <div class="pie">
+          <button type="button" class="btn" (click)="modal = ''" [disabled]="guardando()">
+            Cancelar</button
+          ><button
+            class="btn primario"
+            [disabled]="form.invalid || guardando() || (tipo === 'combos' && !recetaValida)"
+          >
+            Guardar
+          </button>
+        </div>
+      </form>
+    }
+  </app-dialogo>
+}

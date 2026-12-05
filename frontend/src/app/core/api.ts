@@ -1,0 +1,170 @@
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import * as D from './dto';
+
+export type Segmento = D.SegmentoClienteResponseDTO['segmento'];
+export type Metodo = D.VentaPagoRequestDTO['metodo'];
+export type Canal = D.VentaResponseDTO['canal'];
+export type Estado = D.VentaResponseDTO['estadoServicio'] | 'PAGADO';
+export interface FiltroVenta {
+  desde?: string;
+  hasta?: string;
+  rubro?: D.NegocioConfigResponseDTO['rubro'];
+  canal?: Canal;
+  estado?: Estado;
+  metodoPago?: Metodo;
+  segmento?: Segmento;
+  corteSegmento?: string;
+  texto?: string;
+}
+type Orden = 'ASC' | 'DESC';
+export interface FiltroCrm {
+  segmento?: Segmento;
+  texto?: string;
+  corte?: string;
+  orden?: 'NOMBRE' | 'RECENCIA' | 'FRECUENCIA' | 'GASTO';
+  direccion?: Orden;
+}
+export const metodos: Metodo[] = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'BILLETERA_QR'];
+export const segmentos: Segmento[] = ['NUEVO', 'FRECUENTE', 'VIP', 'EN_RIESGO', 'INACTIVO'];
+export const rubros: D.NegocioConfigRequestDTO['rubro'][] = [
+  'CAFETERIA',
+  'POLLERIA',
+  'RESTAURANTE',
+  'COMERCIO',
+];
+
+function params(filtro: object): HttpParams {
+  let p = new HttpParams();
+  for (const [clave, valor] of Object.entries(filtro)) {
+    if ((typeof valor === 'string' && valor !== '') || typeof valor === 'number')
+      p = p.set(clave, valor);
+  }
+  return p;
+}
+@Injectable({ providedIn: 'root' })
+export class Api {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/v1/';
+  private readonly pendientes = new Map<string, string>();
+
+  private leer<T>(ruta: string, filtro: object = {}): Promise<T> {
+    return firstValueFrom(this.http.get<T>(this.base + ruta, { params: params(filtro) }));
+  }
+  private recurso<E, S>(ruta: string) {
+    return {
+      listar: () => this.leer<{ items: S[] }>(ruta),
+      guardar: (id: number | null, cuerpo: E): Promise<S> =>
+        id === null
+          ? firstValueFrom(this.http.post<S>(this.base + ruta, cuerpo))
+          : firstValueFrom(this.http.put<S>(this.base + ruta + '/' + id, cuerpo)),
+      baja: (id: number) => firstValueFrom(this.http.delete<void>(this.base + ruta + '/' + id)),
+    };
+  }
+  readonly categorias = this.recurso<D.CategoriaRequestDTO, D.CategoriaResponseDTO>('categorias');
+  readonly modificadores = this.recurso<D.ModificadorRequestDTO, D.ModificadorResponseDTO>(
+    'modificadores',
+  );
+  readonly productos = this.recurso<D.ProductoRequestDTO, D.ProductoResponseDTO>('productos');
+  readonly combos = this.recurso<D.ComboRequestDTO, D.ComboResponseDTO>('combos');
+  readonly clientes = this.recurso<D.ClienteRequestDTO, D.ClienteResponseDTO>('clientes');
+
+  config() {
+    return this.leer<D.NegocioConfigResponseDTO>('configuracion-negocio');
+  }
+  guardarConfig(cuerpo: D.NegocioConfigRequestDTO) {
+    return firstValueFrom(
+      this.http.put<D.NegocioConfigResponseDTO>(this.base + 'configuracion-negocio', cuerpo),
+    );
+  }
+  perfil(id: number) {
+    return this.leer<D.Perfil360ResponseDTO>('crm/clientes/' + id + '/perfil-360');
+  }
+  segmentacion(f: FiltroCrm = {}) {
+    return this.leer<D.SegmentacionResponseDTO>('crm/segmentacion', f);
+  }
+  kpis() {
+    return this.leer<D.KpiCrmResponseDTO>('crm/kpis');
+  }
+  alertas(f: FiltroCrm & { tipo?: 'EN_RIESGO' | 'CUMPLEANOS'; mes?: number }) {
+    return this.leer<D.AlertasCrmResponseDTO>('crm/alertas', f);
+  }
+  resumen(f: FiltroVenta & { agrupacion?: D.ResumenVentasResponseDTO['agrupacion'] }) {
+    return this.leer<D.ResumenVentasResponseDTO>('reportes/resumen-ventas', f);
+  }
+  top(f: FiltroVenta) {
+    return this.leer<D.TopProductosResponseDTO>('reportes/top-productos', f);
+  }
+  medios(f: FiltroVenta) {
+    return this.leer<D.MetodosPagoResponseDTO>('reportes/metodos-pago', f);
+  }
+  stock(f: { categoriaId?: number; texto?: string } = {}) {
+    return this.leer<D.StockBajoResponseDTO>('reportes/stock-bajo', f);
+  }
+  ventas(f: FiltroVenta & { orden?: 'ID' | 'FECHA' | 'TOTAL'; direccion?: Orden } = {}) {
+    return this.leer<D.ListaVentaResponseDTO>('ventas', f);
+  }
+  cajas() {
+    return this.leer<D.ListaCajaResponseDTO>('cajas');
+  }
+  async cajaAbierta() {
+    try {
+      return await this.leer<D.CajaResponseDTO>('cajas/abierta');
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 409 && e.error?.codigo === 'CAJA_NO_ABIERTA')
+        return null;
+      throw e;
+    }
+  }
+  movimientos(id: number) {
+    return this.leer<D.ListaMovimientoCajaResponseDTO>('cajas/' + id + '/movimientos');
+  }
+  mesas() {
+    return this.leer<D.ListaMesaResponseDTO>('mesas');
+  }
+  comandas() {
+    return this.leer<D.ListaComandaResponseDTO>('comandas');
+  }
+  // Si el servidor confirmó pero la respuesta se perdió, el reintento recupera el mismo comprobante.
+  private async comando<T>(ruta: string, cuerpo: object, metodo = 'POST'): Promise<T> {
+    const firma = JSON.stringify([metodo, ruta, cuerpo]);
+    const clave = this.pendientes.get(firma) ?? crypto.randomUUID();
+    this.pendientes.set(firma, clave);
+    try {
+      const r = await firstValueFrom(
+        this.http.request<T>(metodo, this.base + ruta, {
+          body: cuerpo,
+          headers: { 'Idempotency-Key': clave },
+        }),
+      );
+      this.pendientes.delete(firma);
+      return r;
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status >= 400 && e.status < 500)
+        this.pendientes.delete(firma);
+      throw e;
+    }
+  }
+  abrir(c: D.CajaAperturaRequestDTO) {
+    return this.comando<D.CajaResponseDTO>('cajas', c);
+  }
+  cerrar(id: number, c: D.CajaCierreRequestDTO) {
+    return this.comando<D.ArqueoResponseDTO>('cajas/' + id + '/cierre', c);
+  }
+  movimiento(id: number, c: D.MovimientoCajaRequestDTO) {
+    return this.comando<D.MovimientoCajaResponseDTO>('cajas/' + id + '/movimientos', c);
+  }
+  vender(c: D.VentaRequestDTO) {
+    return this.comando<D.VentaResponseDTO>('ventas', c);
+  }
+  cobrar(id: number, c: D.VentaCobroRequestDTO) {
+    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/cobro', c);
+  }
+  avanzar(id: number, estado: D.VentaEstadoRequestDTO['estado']) {
+    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/estado', { estado }, 'PATCH');
+  }
+  anular(id: number, motivo: string) {
+    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/anulacion', { motivo });
+  }
+}

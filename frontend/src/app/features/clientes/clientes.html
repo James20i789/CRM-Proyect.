@@ -1,0 +1,204 @@
+<div class="cab">
+  <div>
+    <h1>Clientes</h1>
+    <p>Directorio, segmentación y seguimiento comercial.</p>
+  </div>
+  <button class="btn primario" (click)="editar()"><app-icono nombre="mas" /> Crear cliente</button>
+</div>
+<app-estado
+  [error]="dialogo ? '' : error()"
+  [aviso]="aviso()"
+  [cargando]="cargando()"
+  [reintento]="true"
+  (reintentar)="actualizar()"
+/>
+<section class="panel">
+  <form class="filtros" (ngSubmit)="actualizar()">
+    <label
+      >Buscar cliente<input
+        name="texto"
+        placeholder="Nombre, teléfono o documento"
+        [(ngModel)]="texto" /></label
+    ><label
+      >Segmento<select aria-label="Segmento" name="segmento" [(ngModel)]="segmento" (ngModelChange)="actualizar()">
+        <option value="">Todos los segmentos</option>
+        @for (s of segmentos; track s) {
+          <option [value]="s">{{ etiqueta(s) }}</option>
+        }
+      </select></label
+    ><label
+      >Seguimiento<select aria-label="Seguimiento" name="alerta" [(ngModel)]="modo" (ngModelChange)="actualizar()">
+        <option value="">Todos los clientes</option>
+        <option value="EN_RIESGO">En riesgo</option>
+        <option value="CUMPLEANOS">Cumpleaños del mes</option>
+      </select></label
+    ><button class="btn">Buscar</button>
+  </form>
+  <div class="tabla">
+    <table>
+      <thead>
+        <tr>
+          <th>Cliente</th>
+          <th>Teléfono</th>
+          <th>Documento</th>
+          <th>Segmento</th>
+          <th class="derecha">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of filas; track c.id) {
+          <tr>
+            <td>
+              <button class="enlace" (click)="perfil(c.id)">
+                <span class="inicial">{{ c.nombre.charAt(0) }}</span
+                >{{ c.nombre }}
+              </button>
+            </td>
+            <td>{{ c.telefono || '—' }}</td>
+            <td>{{ c.documento || '—' }}</td>
+            <td>
+              <span class="etiqueta" [class.aviso]="c.segmento === 'EN_RIESGO'">{{
+                etiqueta(c.segmento)
+              }}</span>
+            </td>
+            <td class="derecha">
+              <button class="iconbtn" (click)="editar(c)" [attr.aria-label]="'Editar ' + c.nombre">
+                <app-icono nombre="editar" [tam]="15" />
+              </button>
+              <button class="iconbtn" (click)="baja(c)" [attr.aria-label]="'Desactivar ' + c.nombre">
+                <app-icono nombre="borrar" [tam]="15" />
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="vacio">Sin clientes para esta selección.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+@if (dialogo) {
+  <app-dialogo
+    [titulo]="
+      dialogo === 'perfil'
+        ? 'Perfil 360°'
+        : dialogo === 'baja'
+          ? 'Desactivar cliente'
+          : id
+            ? 'Editar cliente'
+            : 'Crear cliente'
+    "
+    [lateral]="dialogo === 'perfil'"
+    [ocupado]="guardando()"
+    (cerrar)="cerrar()"
+  >
+    <app-estado [error]="error()" [cargando]="dialogo === 'perfil' && esperaPerfil" />
+    @if (dialogo === 'editar') {
+      <form #form="ngForm" (ngSubmit)="guardar()">
+        <div class="formgrid">
+          <label class="ancho"
+            >Nombre<input name="nombre" [(ngModel)]="modelo.nombre" required maxlength="120" /></label
+          ><label>Teléfono<input type="tel" name="telefono" [(ngModel)]="modelo.telefono" /></label
+          ><label
+            >Documento<input name="documento" [(ngModel)]="modelo.documento" maxlength="30"
+          /></label>
+          <label
+            >Cumpleaños<input
+              type="date"
+              name="cumpleanos"
+              [(ngModel)]="modelo.cumpleanos"
+              [max]="negocio.hoy()" /></label
+          ><label class="ancho"
+            >Dirección de delivery<input
+              name="direccion"
+              maxlength="250"
+              [(ngModel)]="modelo.direccion" /></label
+          ><label class="ancho"
+            >Preferencias<textarea name="preferencias" [(ngModel)]="modelo.preferencias"></textarea>
+          </label>
+        </div>
+        <div class="pie">
+          <button class="btn primario" [disabled]="form.invalid || guardando()">Guardar</button>
+        </div>
+      </form>
+    }
+    @if (dialogo === 'baja') {
+      <p>
+        ¿Desactivar a <b>{{ modelo.nombre }}</b> del directorio?
+      </p>
+      <div class="pie">
+        <button class="btn" (click)="cerrar()">Cancelar</button
+        ><button class="btn peligro" [disabled]="guardando()" (click)="desactivar()">Desactivar</button>
+      </div>
+    }
+    @if (dialogo === 'perfil' && ficha; as f) {
+      <div class="ficha">
+        <div>
+          <span class="etiqueta">{{ etiqueta(f.segmento) }}</span>
+          <h2>{{ f.nombre }}</h2>
+          <p class="muted">{{ f.telefono || 'Sin teléfono' }} · {{ f.documento || 'Sin documento' }}</p>
+        </div>
+        <div class="metricas">
+          <div>
+            <small>Total gastado</small><b>{{ negocio.moneda(f.totalGastado, f.moneda) }}</b>
+          </div>
+          <div>
+            <small>Ticket promedio</small><b>{{ negocio.moneda(f.ticketPromedio, f.moneda) }}</b>
+          </div>
+          <div>
+            <small>Compras</small><b>{{ f.compras }}</b>
+          </div>
+          @if (negocio.perfil()?.usaPuntos) {
+            <div>
+              <small>Saldo de puntos</small><b>{{ f.saldoPuntos }}</b>
+            </div>
+          }
+        </div>
+        <div>
+          <div class="par">
+            <span>Última compra</span><b>{{ negocio.fecha(f.ultimaCompra) }}</b>
+          </div>
+          <div class="par">
+            <span>Intervalo medio</span
+            ><b>{{ f.intervaloMedioDias === null ? '—' : f.intervaloMedioDias + ' días' }}</b>
+          </div>
+          <div class="par">
+            <span>Cumpleaños</span><b>{{ negocio.fecha(f.cumpleanos) }}</b>
+          </div>
+        </div>
+        <div>
+          <h3>Preferencias y entrega</h3>
+          <p>{{ f.preferencias || 'Sin preferencias registradas.' }}</p>
+          <p class="muted">{{ f.direccion || 'Sin dirección registrada.' }}</p>
+        </div>
+        <section>
+          <h3>Historial de compras</h3>
+          @for (c of f.historial; track c.pedidoId) {
+            <div class="par">
+              <div>
+                <b>{{ c.ticket }}</b
+                ><small>{{ negocio.fecha(c.fechaCobro, true) }} · {{ etiqueta(c.canal) }}</small>
+              </div>
+              <b>{{ negocio.moneda(c.total, f.moneda) }}</b>
+            </div>
+          } @empty {
+            <p class="vacio">Sin compras vigentes.</p>
+          }
+        </section>
+        <section>
+          <h3>Productos más consumidos</h3>
+          @for (p of f.productosMasConsumidos; track p.productoId) {
+            <div class="par">
+              <span>{{ p.nombre }}</span
+              ><b>{{ p.unidades }} ud.</b>
+            </div>
+          } @empty {
+            <p class="vacio">Sin consumo registrado.</p>
+          }
+        </section>
+      </div>
+    }
+  </app-dialogo>
+}

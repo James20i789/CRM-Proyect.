@@ -1,0 +1,204 @@
+<div class="cab">
+  <div>
+    <h1>Reportes</h1>
+    <p>Ventas, consumo de productos, medios de pago y reposición.</p>
+  </div>
+</div>
+<app-estado [error]="error()" [cargando]="cargando()" [reintento]="true" (reintentar)="actualizar()" />
+<div class="tabs">
+  @for (t of tabs; track t) {
+    <button class="chip" [class.sel]="tab === t" (click)="tab = t" [attr.aria-pressed]="tab === t">
+      {{ t }}
+    </button>
+  }
+</div>
+<section class="panel">
+  <form class="filtros" (ngSubmit)="actualizar()">
+    @if (tab === 'Stock bajo') {
+      <label
+        >Categoría<select aria-label="Categoría" name="categoria" [(ngModel)]="categoriaId">
+          <option [ngValue]="null">Todas</option>
+          @for (c of categorias; track c.id) {
+            <option [ngValue]="c.id">{{ c.nombre }}</option>
+          }
+        </select></label
+      ><label>Buscar producto<input name="stock" [(ngModel)]="textoStock" /></label>
+    } @else {
+      <label>Desde<input type="date" name="desde" [(ngModel)]="desde" /></label
+      ><label>Hasta (incluido)<input type="date" name="hasta" [(ngModel)]="hasta" [min]="desde" /></label
+      ><label
+        >Canal<select aria-label="Canal" name="canal" [(ngModel)]="canal">
+          <option value="">Todos</option>
+          @for (c of ['MOSTRADOR', 'MESA', 'DELIVERY']; track c) {
+            <option [value]="c">{{ etiqueta(c) }}</option>
+          }
+        </select></label
+      ><label
+        >Medio de pago<select aria-label="Medio de pago" name="medio" [(ngModel)]="metodo">
+          <option value="">Todos</option>
+          @for (m of metodos; track m) {
+            <option [value]="m">{{ etiqueta(m) }}</option>
+          }
+        </select></label
+      ><label
+        >Segmento<select aria-label="Segmento" name="segmento" [(ngModel)]="segmento">
+          <option value="">Todos</option>
+          @for (s of segmentos; track s) {
+            <option [value]="s">{{ etiqueta(s) }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Rubro<select aria-label="Rubro" name="rubro" [(ngModel)]="rubro">
+          <option value="">Todos</option>
+          @for (r of rubros; track r) {
+            <option [value]="r">{{ etiqueta(r) }}</option>
+          }
+        </select></label
+      ><label
+        >Estado comercial<select aria-label="Estado comercial" name="estado" [(ngModel)]="estado">
+          <option value="">Todos</option>
+          <option value="PAGADO">Pagado</option>
+          <option value="ANULADO">Anulado</option>
+        </select></label
+      ><label>Cliente o ticket<input name="texto" [(ngModel)]="texto" /></label>
+      @if (
+        tab ===
+        'Ventas por
+    periodo'
+      ) {
+        <label
+          >Agrupar por<select aria-label="Agrupar por" name="agrupacion" [(ngModel)]="agrupacion">
+            <option value="DIA">Día</option>
+            <option value="SEMANA">Semana</option>
+            <option value="MES">Mes</option>
+          </select></label
+        >
+      }
+    }
+    <button class="btn primario">Aplicar filtros</button>
+  </form>
+  <h2>{{ tab }}</h2>
+  <div class="tabla seccion">
+    <table>
+      @switch (tab) {
+        @case ('Ventas por periodo') {
+          <thead>
+            <tr>
+              <th>Periodo</th>
+              <th>Ventas</th>
+              <th>Ingreso neto</th>
+              <th>Subtotal</th>
+              <th>Impuesto</th>
+              <th>Descuento</th>
+              <th>Ticket promedio</th>
+              <th>Importe anulado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of resumen?.periodos; track p.periodo) {
+              <tr>
+                <td>{{ negocio.fecha(p.periodo) }}</td>
+                <td>{{ p.ventas }}</td>
+                <td>{{ negocio.moneda(p.ingreso) }}</td>
+                <td>{{ negocio.moneda(p.subtotal) }}</td>
+                <td>{{ negocio.moneda(p.impuesto) }}</td>
+                <td>{{ negocio.moneda(p.descuento) }}</td>
+                <td>{{ negocio.moneda(p.ticketPromedio) }}</td>
+                <td>{{ negocio.moneda(p.importeAnulado) }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="8" class="vacio">Sin cobros en el periodo seleccionado.</td>
+              </tr>
+            }
+          </tbody>
+          @if (resumen; as r) {
+            <tfoot>
+              <tr>
+                <th>Total</th>
+                <th>{{ r.ventas }}</th>
+                <th>{{ negocio.moneda(r.ingreso) }}</th>
+                <th>{{ negocio.moneda(r.subtotal) }}</th>
+                <th>{{ negocio.moneda(r.impuesto) }}</th>
+                <th>{{ negocio.moneda(r.descuento) }}</th>
+                <th>{{ negocio.moneda(r.ticketPromedio) }}</th>
+                <th>{{ negocio.moneda(r.importeAnulado) }}</th>
+              </tr>
+            </tfoot>
+          }
+        }
+        @case ('Productos') {
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Unidades consumidas</th>
+              <th>Tickets</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of productos; track p.productoId) {
+              <tr>
+                <td>{{ p.nombre }}</td>
+                <td>{{ p.unidades }}</td>
+                <td>{{ p.tickets }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="3" class="vacio">Sin productos vendidos para estos filtros.</td>
+              </tr>
+            }
+          </tbody>
+        }
+        @case ('Medios de pago') {
+          <thead>
+            <tr>
+              <th>Medio</th>
+              <th>Tickets</th>
+              <th>Importe aplicado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of pagos; track p.metodo) {
+              <tr>
+                <td>{{ etiqueta(p.metodo) }}</td>
+                <td>{{ p.ventas }}</td>
+                <td>{{ negocio.moneda(p.importeAplicado) }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="3" class="vacio">Sin pagos para esta selección.</td>
+              </tr>
+            }
+          </tbody>
+        }
+        @default {
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Categoría</th>
+              <th>Existencias</th>
+              <th>Mínimo</th>
+              <th>Faltante</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of stock; track p.productoId) {
+              <tr>
+                <td>{{ p.nombre }}</td>
+                <td>{{ p.categoriaNombre }}</td>
+                <td>{{ p.stockActual }}</td>
+                <td>{{ p.stockMinimo }}</td>
+                <td>{{ p.faltante }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="vacio">Sin productos pendientes de reposición.</td>
+              </tr>
+            }
+          </tbody>
+        }
+      }
+    </table>
+  </div>
+</section>

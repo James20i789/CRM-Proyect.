@@ -1,0 +1,79 @@
+.pos {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.articulos .busqueda {
+  max-width: none;
+}
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 10px;
+}
+.item {
+  display: grid;
+  align-content: space-between;
+  gap: 15px;
+  background: white;
+  border: 1px solid var(--linea);
+  border-radius: 11px;
+  padding: 12px;
+  text-align: left;
+  color: var(--tinta);
+}
+.item:hover {
+  border-color: var(--verde);
+  background: #f9fcf5;
+}
+.item small {
+  color: var(--gris);
+  font-size: 11px;
+}
+.item div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sumar {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--menta);
+  width: 24px;
+  height: 24px;
+}
+.linea {
+  border-bottom: 1px dashed var(--linea);
+  padding-bottom: 12px;
+}
+.linea .par {
+  border: 0;
+}
+.linea .fila {
+  justify-content: space-between;
+}
+.linea input[type='number'] {
+  width: 88px;
+}
+.linea details {
+  font-size: 12px;
+  margin-top: 8px;
+}
+.linea summary {
+  cursor: pointer;
+  color: var(--verde);
+}
+.linea details label {
+  margin-top: 6px;
+}
+.cobrar {
+  width: 100%;
+  margin-top: 12px;
+}
+@media (max-width: 1000px) {
+  .pos {
+    grid-template-columns: 1fr;
+  }
+}

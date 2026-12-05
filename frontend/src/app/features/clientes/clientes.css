@@ -1,0 +1,27 @@
+.ficha {
+  display: grid;
+  gap: 22px;
+}
+.ficha h2 {
+  margin: 10px 0 2px;
+}
+.metricas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.metricas div {
+  padding: 13px;
+  background: var(--fondo);
+  border-radius: 8px;
+}
+.metricas small,
+.metricas b {
+  display: block;
+}
+.metricas small {
+  color: var(--gris);
+}
+.metricas b {
+  font: 700 19px var(--display);
+}

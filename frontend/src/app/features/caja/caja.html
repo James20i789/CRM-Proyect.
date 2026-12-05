@@ -1,0 +1,160 @@
+<div class="cab">
+  <div>
+    <h1>Caja y arqueo</h1>
+    <p>Apertura, movimientos de efectivo y cierre de caja.</p>
+  </div>
+  <div class="acciones">
+    @if (abierta) {
+      <button class="btn" (click)="iniciar('cierre')">Cerrar caja</button
+      ><button class="btn primario" (click)="iniciar('movimiento')">
+        <app-icono nombre="mas" /> Registrar movimiento
+      </button>
+    } @else {
+      <button class="btn primario" (click)="iniciar('apertura')" [disabled]="cargando()">
+        <app-icono nombre="caja" /> Abrir caja
+      </button>
+    }
+  </div>
+</div>
+<app-estado
+  [error]="modal ? '' : error()"
+  [aviso]="aviso()"
+  [cargando]="cargando()"
+  [reintento]="true"
+  (reintentar)="actualizar()"
+/>
+@if (seleccion; as c) {
+  <div class="pila">
+    <section class="panel">
+      <div class="cardhead">
+        <div class="fila">
+          <h2>Caja #{{ c.id }}</h2>
+          <span class="etiqueta" [class.aviso]="c.estado === 'CERRADA'">{{ etiqueta(c.estado) }}</span>
+        </div>
+        <label
+          >Consultar caja<select aria-label="Consultar caja" [(ngModel)]="id" (ngModelChange)="actualizar()">
+            @for (h of cajas; track h.id) {
+              <option [ngValue]="h.id">#{{ h.id }} · {{ negocio.fecha(h.apertura, true) }}</option>
+            }
+          </select></label
+        >
+      </div>
+      <div class="saldos">
+        <div>
+          <small>Monto inicial</small>
+          <div class="saldo">{{ negocio.moneda(c.montoInicial, c.moneda) }}</div>
+        </div>
+        <div>
+          <small>Efectivo esperado</small>
+          <div class="saldo">{{ negocio.moneda(c.esperado, c.moneda) }}</div>
+        </div>
+        <div>
+          <small>Contado</small>
+          <div class="saldo">{{ negocio.moneda(c.contado, c.moneda) }}</div>
+        </div>
+        <div>
+          <small>Diferencia</small>
+          <div class="saldo">{{ negocio.moneda(c.diferencia, c.moneda) }}</div>
+        </div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="cardhead">
+        <h2>Libro de movimientos</h2>
+        <span class="sub">{{ movs.length }} movimientos</span>
+      </div>
+      <div class="tabla">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Medio</th>
+              <th>Motivo</th>
+              <th class="derecha">Importe</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (m of movs; track m.id) {
+              <tr>
+                <td>{{ negocio.fecha(m.fecha, true) }}</td>
+                <td>{{ etiqueta(m.tipo) }}</td>
+                <td>{{ etiqueta(m.metodo) }}</td>
+                <td>{{ m.motivo || '—' }}</td>
+                <td class="derecha">
+                  {{ m.tipo === 'EGRESO' || m.tipo === 'REVERSO' ? '−' : ''
+                  }}{{ negocio.moneda(m.importe, c.moneda) }}
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="vacio">Esta caja aún no tiene movimientos.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+} @else if (!cargando() && !error()) {
+  <section class="panel vacio">Abre la primera caja para registrar ventas y movimientos.</section>
+}
+@if (modal) {
+  <app-dialogo
+    [titulo]="
+      modal === 'apertura' ? 'Abrir caja' : modal === 'cierre' ? 'Cerrar caja' : 'Registrar movimiento'
+    "
+    [ocupado]="guardando()"
+    (cerrar)="modal = ''"
+    ><app-estado [error]="error()" />
+    <form #f="ngForm" (ngSubmit)="guardar()">
+      <div class="pila">
+        @if (modal === 'movimiento') {
+          <label
+            >Tipo de movimiento<select aria-label="Tipo de movimiento" name="tipo" [(ngModel)]="tipo">
+              <option value="INGRESO">Ingreso</option>
+              <option value="EGRESO">Egreso</option>
+            </select></label
+          ><label>Motivo<input name="motivo" required maxlength="250" [(ngModel)]="motivo" /></label>
+        }
+        <label
+          >{{
+            modal === 'apertura' ? 'Monto inicial' : modal === 'cierre' ? 'Efectivo contado' : 'Importe'
+          }}<input
+            type="number"
+            step=".01"
+            [min]="modal === 'movimiento' ? 0.01 : 0"
+            max="99999999.99"
+            name="importe"
+            required
+            [(ngModel)]="importe"
+        /></label>
+        @if (modal === 'cierre' && abierta; as c) {
+          <div class="totales">
+            <div>
+              <span>Esperado en caja #{{ c.id }}</span
+              ><b>{{ negocio.moneda(c.esperado, c.moneda) }}</b>
+            </div>
+            <div>
+              <span>Diferencia</span
+              ><b>{{ importe === null ? '—' : negocio.moneda(importe - c.esperado, c.moneda) }}</b>
+            </div>
+          </div>
+        }
+      </div>
+      <div class="pie">
+        <button type="button" class="btn" (click)="modal = ''" [disabled]="guardando()">Cancelar</button
+        ><button class="btn primario" [disabled]="f.invalid || guardando()">
+          {{
+            modal === 'cierre'
+              ? 'Confirmar cierre'
+              : modal === 'apertura'
+                ? 'Confirmar apertura'
+                : 'Guardar
+        movimiento'
+          }}
+        </button>
+      </div>
+    </form></app-dialogo
+  >
+}

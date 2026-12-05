@@ -1,0 +1,160 @@
+.rango {
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  gap: 7px;
+  padding-left: 11px;
+}
+.rango select {
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.analisis {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr);
+  gap: 16px;
+}
+.leyenda,
+.medio span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.leyenda {
+  font-size: 11px;
+  color: var(--gris);
+}
+.leyenda i,
+.medio i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--verde);
+}
+.grafico {
+  height: 196px;
+  display: flex;
+  gap: 10px;
+  padding: 9px 0 28px;
+}
+.eje {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  color: var(--gris);
+  font-size: 10px;
+}
+.trazado {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.rejilla {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.rejilla i {
+  border-top: 1px dashed var(--linea);
+}
+.columnas {
+  display: flex;
+  height: 100%;
+  padding: 0 4px;
+  justify-content: space-around;
+}
+.columna {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.barra-dato {
+  background: #8eb89b;
+  width: 58%;
+  max-width: 43px;
+  border-radius: 5px 5px 0 0;
+}
+.ultima {
+  background: var(--verde);
+}
+.columna small {
+  position: absolute;
+  top: 100%;
+  padding-top: 6px;
+  font-size: 10px;
+  color: var(--gris);
+}
+.valor {
+  display: none;
+  position: absolute;
+  bottom: 50%;
+  z-index: 2;
+  background: var(--bosque);
+  color: white;
+  font-size: 11px;
+  border-radius: 6px;
+  padding: 5px;
+  min-width: 90px;
+  text-align: center;
+}
+.columna:hover .valor,
+.columna:focus .valor {
+  display: block;
+}
+.sin-cobros {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffffed;
+  color: var(--gris);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.anillo {
+  height: 126px;
+  width: 126px;
+  padding: 15px;
+  border-radius: 50%;
+  margin: 4px auto 14px;
+}
+.anillo div {
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: white;
+}
+.anillo small {
+  color: var(--gris);
+  font-size: 10px;
+}
+.anillo b {
+  font-family: var(--display);
+  font-size: 16px;
+}
+.medio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 5px 0;
+}
+@media (max-width: 900px) {
+  .analisis {
+    grid-template-columns: 1fr;
+  }
+}

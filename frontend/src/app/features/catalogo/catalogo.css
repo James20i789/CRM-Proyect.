@@ -1,0 +1,9 @@
+.ingrediente {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px auto;
+  align-items: end;
+  gap: 7px;
+}
+.ingrediente .iconbtn {
+  margin-bottom: 3px;
+}

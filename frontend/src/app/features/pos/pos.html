@@ -1,0 +1,242 @@
+<div class="cab">
+  <div>
+    <h1>Punto de venta</h1>
+    <p>Selecciona productos y prepara el ticket.</p>
+  </div>
+  <a class="btn" routerLink="/ventas"><app-icono nombre="ventas" /> Ver ventas</a>
+</div>
+<app-estado
+  [error]="pagando ? '' : error()"
+  [cargando]="cargando()"
+  [aviso]="aviso()"
+  [reintento]="true"
+  (reintentar)="actualizar()"
+/>
+@if (listo && !caja) {
+  <div class="alerta espera">
+    <app-icono nombre="caja" /> La caja está cerrada. <a routerLink="/caja">Abrir caja</a>
+  </div>
+}
+<div class="pos">
+  <section class="panel articulos">
+    <div class="cardhead">
+      <h2>Catálogo</h2>
+      <span class="sub">{{ visibles.length }} artículos</span>
+    </div>
+    <div class="busqueda">
+      <app-icono nombre="buscar" /><input
+        placeholder="Buscar producto o combo"
+        aria-label="Buscar artículo"
+        [(ngModel)]="texto"
+      />
+    </div>
+    <div class="tabs seccion">
+      <button class="chip" [class.sel]="!grupo" (click)="grupo = ''">Todos</button>
+      @for (g of grupos; track g) {
+        <button class="chip" [class.sel]="grupo === g" (click)="grupo = g">{{ g }}</button>
+      }
+    </div>
+    <div class="rejilla">
+      @for (a of visibles; track a.tipo + a.id) {
+        <button
+          class="item"
+          [disabled]="!caja || a.disponible === 0 || guardando()"
+          (click)="agregar(a)"
+          [attr.aria-label]="'Agregar ' + a.nombre"
+        >
+          <span class="fila"
+            ><span class="pastilla-icon"
+              ><app-icono [nombre]="a.tipo === 'combo' ? 'combos' : 'paquete'" /></span
+            ><small>{{ a.grupo }}</small></span
+          ><b>{{ a.nombre }}</b>
+          <div>
+            <strong>{{ negocio.moneda(a.precio) }}</strong
+            ><span class="sumar">+</span>
+          </div>
+          @if (a.disponible === 0) {
+            <small>Agotado</small>
+          }
+        </button>
+      } @empty {
+        <p class="vacio">Sin artículos para esta selección.</p>
+      }
+    </div>
+  </section>
+  <section class="panel">
+    <div class="cardhead">
+      <h2>Ticket actual</h2>
+      <span class="etiqueta">{{ lineas.length }} líneas</span>
+    </div>
+    <form #f="ngForm" (ngSubmit)="siguiente()">
+      <div class="formgrid">
+        <label class="ancho"
+          >Cliente<select aria-label="Cliente" name="cliente" [(ngModel)]="clienteId" (ngModelChange)="cambiarCliente()">
+            <option [ngValue]="null">Público general</option>
+            @for (c of clientes; track c.id) {
+              <option [ngValue]="c.id">{{ c.nombre }}</option>
+            }
+          </select></label
+        >
+        <label
+          >Canal<select aria-label="Canal" name="canal" [(ngModel)]="canal">
+            <option value="MOSTRADOR">Mostrador</option>
+            @if (negocio.perfil()?.usaMesas) {
+              <option value="MESA">Mesa</option>
+            }
+            @if (negocio.perfil()?.usaDelivery) {
+              <option value="DELIVERY">Delivery</option>
+            }
+          </select></label
+        >
+        <label
+          >Modalidad<select aria-label="Modalidad" name="modalidad" [(ngModel)]="modalidad">
+            <option value="INMEDIATO">Cobro inmediato</option>
+            <option value="AL_ENTREGAR">Cobro al entregar</option>
+          </select></label
+        >
+        @if (canal === 'MESA') {
+          <label class="ancho"
+            >Mesa<select aria-label="Mesa" name="mesa" required [(ngModel)]="mesaId">
+              <option [ngValue]="null">Seleccionar mesa</option>
+              @for (m of mesas; track m.id) {
+                <option [ngValue]="m.id">{{ m.nombre }}</option>
+              }
+            </select></label
+          >
+        }
+        @if (canal === 'DELIVERY') {
+          <label class="ancho"
+            >Dirección de entrega<input
+              name="direccion"
+              maxlength="250"
+              required
+              [(ngModel)]="direccion"
+          /></label>
+        }
+      </div>
+      @for (l of lineas; track l; let i = $index) {
+        <article class="linea">
+          <div class="par">
+            <b>{{ l.articulo.nombre }}</b
+            ><button
+              type="button"
+              class="iconbtn"
+              aria-label="Quitar línea"
+              (click)="lineas.splice(i, 1)"
+            >
+              <app-icono nombre="cerrar" [tam]="15" />
+            </button>
+          </div>
+          <div class="fila">
+            <label
+              >Cantidad<input
+                type="number"
+                min=".001"
+                step=".001"
+                max="999999999.999"
+                required
+                [name]="'cantidad' + i"
+                [(ngModel)]="l.cantidad" /></label
+            ><b>{{ negocio.moneda(importe(l).toNumber()) }}</b>
+          </div>
+          <details>
+            <summary>Nota y modificadores</summary>
+            <label>Nota<input [name]="'nota' + i" maxlength="250" [(ngModel)]="l.nota" /></label>
+            @if (mods.length) {
+              <label
+                >Modificadores<select aria-label="Modificadores" multiple [name]="'mods' + i" [(ngModel)]="l.modificadores">
+                  @for (m of mods; track m.id) {
+                    <option [ngValue]="m.id">{{ m.nombre }}</option>
+                  }
+                </select></label
+              >
+            }
+          </details>
+        </article>
+      } @empty {
+        <p class="vacio"><app-icono nombre="bolsa" /> El ticket está vacío.</p>
+      }
+      <hr class="separa" />
+      <div class="formgrid">
+        <label
+          >Descuento<input
+            type="number"
+            min="0"
+            step=".01"
+            max="99999999.99"
+            name="descuento"
+            [(ngModel)]="descuento"
+        /></label>
+        @if (negocio.perfil()?.usaPuntos && clienteId) {
+          <label
+            >Puntos a canjear<input type="number" min="0" step="1" name="puntos" [(ngModel)]="puntos"
+          /></label>
+        }
+      </div>
+      <div class="totales seccion">
+        <div>
+          <span>Bruto</span><b>{{ negocio.moneda(bruto.toNumber()) }}</b>
+        </div>
+        @if (puntos) {
+          <div>
+            <span>Canje</span><b>{{ negocio.moneda(canje.toNumber()) }}</b>
+          </div>
+        }
+        <div>
+          <span>Subtotal sin impuesto</span><b>{{ negocio.moneda(base) }}</b>
+        </div>
+        <div>
+          <span>Impuesto ({{ negocio.perfil()?.tasaImpuesto }} %)</span
+          ><b>{{ negocio.moneda(impuesto) }}</b>
+        </div>
+        <div class="par total">
+          <span>Total</span><b>{{ negocio.moneda(total) }}</b>
+        </div>
+      </div>
+      @if (total < 0) {
+        <p class="alerta error">El descuento supera el importe del ticket.</p>
+      }
+      <button
+        class="btn primario cobrar"
+        [disabled]="!caja || !lineas.length || f.invalid || total < 0 || guardando()"
+      >
+        {{ modalidad === 'INMEDIATO' ? 'Continuar al cobro' : 'Registrar pedido' }}
+      </button>
+    </form>
+  </section>
+</div>
+@if (pagando) {
+  <app-pago
+    [total]="total"
+    [moneda]="negocio.perfil()?.moneda || 'PEN'"
+    [error]="error()"
+    [ocupado]="guardando()"
+    (cerrar)="pagando = false"
+    (confirmar)="registrar($event)"
+  />
+}
+@if (resultado; as v) {
+  <app-dialogo
+    [titulo]="v.ticket ? 'Venta registrada' : 'Pedido registrado'"
+    (cerrar)="resultado = undefined"
+    ><div class="par">
+      <b>{{ v.ticket || 'Pedido #' + v.id }}</b
+      ><span class="etiqueta">{{ etiqueta(v.estado) }}</span>
+    </div>
+    @for (l of v.detalles; track l.id) {
+      <div class="par">
+        <span>{{ l.cantidad }} × {{ l.nombre }}</span
+        ><b>{{ negocio.moneda(l.importe, v.moneda) }}</b>
+      </div>
+    }
+    <div class="par total">
+      <span>Total</span><b>{{ negocio.moneda(v.total, v.moneda) }}</b>
+    </div>
+    <div class="par">
+      <span>Vuelto</span><b>{{ negocio.moneda(v.vuelto, v.moneda) }}</b>
+    </div>
+    <div class="pie">
+      <button class="btn primario" (click)="resultado = undefined">Finalizar</button>
+    </div></app-dialogo
+  >
+}

@@ -1,0 +1,53 @@
+<app-dialogo titulo="Cobrar venta" [ocupado]="ocupado" (cerrar)="cerrar.emit()"
+  ><app-estado [error]="error" />
+  <form #f="ngForm" (ngSubmit)="enviar()">
+    <div class="par saldo">
+      <span>Total a cobrar</span><b class="total">{{ negocio.moneda(total, moneda) }}</b>
+    </div>
+    @for (p of filas; track p; let i = $index) {
+      <div class="pago">
+        <label
+          >Medio de pago<select aria-label="Medio de pago" [(ngModel)]="p.metodo" [name]="'metodo' + i">
+            @for (m of metodos; track m) {
+              <option [value]="m">{{ etiqueta(m) }}</option>
+            }
+          </select></label
+        ><label
+          >Importe recibido<input
+            type="number"
+            min=".01"
+            step=".01"
+            max="99999999.99"
+            required
+            [(ngModel)]="p.recibido"
+            [name]="'recibido' + i" /></label
+        ><button class="iconbtn" type="button" aria-label="Quitar pago" (click)="filas.splice(i, 1)">
+          ×
+        </button>
+      </div>
+    }
+    @if (total > 0) {
+      <button class="btn" type="button" (click)="agregar()">Agregar medio de pago</button>
+    } @else {
+      <p class="vacio">El descuento o canje cubre el ticket completo.</p>
+    }
+    <hr class="separa" />
+    <div class="totales">
+      <div>
+        <span>Pendiente</span><b>{{ negocio.moneda(pendiente, moneda) }}</b>
+      </div>
+      <div>
+        <span>Vuelto en efectivo</span><b>{{ negocio.moneda(vuelto, moneda) }}</b>
+      </div>
+    </div>
+    @if (excesoDigital) {
+      <p class="alerta error">Los pagos electrónicos superan el total.</p>
+    }
+    <div class="pie">
+      <button type="button" class="btn" [disabled]="ocupado" (click)="cerrar.emit()">Cancelar</button
+      ><button class="btn primario" [disabled]="f.invalid || pendiente > 0 || excesoDigital || ocupado">
+        Confirmar cobro
+      </button>
+    </div>
+  </form></app-dialogo
+>

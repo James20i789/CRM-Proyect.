@@ -1,0 +1,74 @@
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+<div class="shell" [class.compacto]="compacto" [class.movil]="movil">
+  @if (movil) {
+    <button class="velo" aria-label="Cerrar menú" (click)="movil = false"></button>
+  }
+  <aside id="navegacion">
+    <a class="marca" routerLink="/dashboard" aria-label="Ágora · Dashboard"
+      ><span class="isotipo" aria-hidden="true"><i></i><i></i><i></i><i></i></span
+      ><strong>ágora<span>.</span></strong></a
+    >
+    <nav aria-label="Navegación principal">
+      @for (g of grupos; track g.titulo) {
+        <section>
+          <h2>{{ g.titulo }}</h2>
+          @for (e of g.enlaces; track e.ruta) {
+            @if (!e.flag || negocio.perfil()?.[e.flag]) {
+              <a
+                [routerLink]="'/' + e.ruta"
+                routerLinkActive="activo"
+                ariaCurrentWhenActive="page"
+                [attr.aria-label]="e.nombre"
+                [title]="e.nombre"
+                ><app-icono [nombre]="e.icono" /><span>{{ e.nombre }}</span></a
+              >
+            }
+          }
+        </section>
+      }
+    </nav>
+    <div class="fondo">
+      <a class="ajustes" routerLink="/configuracion" routerLinkActive="activo" aria-label="Configuración"
+        ><app-icono nombre="configuracion" /><span>Configuración</span></a
+      >
+      <div class="local">
+        <span class="local-icon"><app-icono nombre="tienda" /></span>
+        <div>
+          <b>{{ negocio.perfil()?.nombreComercial || 'Negocio' }}</b
+          ><small>{{ etiqueta(negocio.perfil()?.rubro || '') }}</small>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="espacio">
+    <header class="barra">
+      <div>
+        <button
+          class="iconbtn"
+          aria-controls="navegacion"
+          aria-label="Alternar menú"
+          (click)="alternar()"
+        >
+          <app-icono nombre="menu" /></button
+        ><span class="division"></span><span>Panel de gestión</span
+        ><app-icono nombre="derecha" [tam]="14" /><b>{{ pagina }}</b>
+      </div>
+      <a routerLink="/configuracion" class="negocio"
+        ><span class="indicador"></span
+        >{{
+          negocio.perfil()?.nombreComercial ||
+            'Configuración del
+        negocio'
+        }}</a
+      >
+    </header>
+    <main id="contenido">
+      @if (error && !negocio.perfil()) {
+        <div class="alerta error" role="alert">
+          {{ error }} <button (click)="iniciar()">Reintentar</button>
+        </div>
+      }
+      <router-outlet />
+    </main>
+  </div>
+</div>

@@ -1,0 +1,259 @@
+:host {
+  display: block;
+}
+.shell {
+  --ancho: 222px;
+  display: grid;
+  grid-template-columns: var(--ancho) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.shell.compacto {
+  --ancho: 72px;
+}
+aside {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bosque);
+  color: #d3e2d9;
+  padding: 0 14px;
+  z-index: 4;
+}
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: white;
+  height: 84px;
+  padding: 0 12px;
+  text-decoration: none;
+  flex: none;
+}
+.marca strong {
+  font: 700 36px/0.85 var(--display);
+  letter-spacing: -2.5px;
+}
+.marca strong span {
+  color: var(--lima);
+}
+.isotipo {
+  display: grid;
+  grid-template-columns: 12px 12px;
+  gap: 2px;
+  transform: rotate(-4deg);
+}
+.isotipo i {
+  width: 12px;
+  height: 12px;
+  border-radius: 9px 1px;
+  background: var(--lima);
+}
+.isotipo i:nth-child(2),
+.isotipo i:nth-child(3) {
+  transform: rotate(90deg);
+}
+nav {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+nav section {
+  margin: 10px 0 22px;
+}
+nav h2 {
+  font: 600 10px var(--sans);
+  color: #a8bbad;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin: 0 13px 9px;
+}
+nav a,
+.ajustes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #d8e6df;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 7px;
+  margin-bottom: 2px;
+}
+nav a:hover,
+.ajustes:hover {
+  background: #284b40;
+  color: white;
+}
+nav a.activo,
+.ajustes.activo {
+  background: var(--lima);
+  color: #183629;
+  font-weight: 700;
+}
+.fondo {
+  margin-top: auto;
+}
+.local {
+  border-top: 1px solid #385448;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 17px 5px;
+}
+.local-icon {
+  background: #315144;
+  color: #d1e2ca;
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+  flex: none;
+}
+.local b,
+.local small {
+  display: block;
+  font-size: 12px;
+}
+.local small {
+  margin-top: 3px;
+  color: #b1c3b8;
+  font-size: 11px;
+}
+.local div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.barra {
+  height: 61px;
+  border-bottom: 1px solid var(--linea);
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 clamp(16px, 3vw, 42px);
+  gap: 12px;
+}
+.barra > div,
+.negocio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gris);
+  font-size: 12px;
+}
+.barra b {
+  color: var(--tinta);
+}
+.division {
+  height: 16px;
+  width: 1px;
+  background: var(--linea);
+}
+.negocio {
+  text-decoration: none;
+  border: 1px solid var(--linea);
+  border-radius: 22px;
+  padding: 6px 11px;
+  color: var(--verde);
+  font-weight: 600;
+}
+.indicador {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #639447;
+}
+.espacio {
+  min-width: 0;
+}
+main {
+  max-width: 1570px;
+  margin: auto;
+  padding: 30px clamp(16px, 3vw, 42px) 46px;
+}
+.compacto aside :is(nav h2, nav a span, .marca strong, .local div, .ajustes span) {
+  display: none;
+}
+.compacto .marca {
+  padding: 0;
+  justify-content: center;
+}
+.compacto nav a,
+.compacto .ajustes {
+  justify-content: center;
+  padding-inline: 0;
+}
+.compacto .local {
+  justify-content: center;
+}
+.velo {
+  display: none;
+}
+.saltar {
+  position: fixed;
+  top: -60px;
+  left: 10px;
+  z-index: 8;
+  background: white;
+  padding: 10px;
+}
+.saltar:focus {
+  top: 8px;
+}
+@media (max-width: 820px) {
+  .shell,
+  .shell.compacto {
+    display: block;
+  }
+  aside {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 238px;
+    transform: translateX(-101%);
+    visibility: hidden;
+  }
+  .movil aside {
+    transform: none;
+    visibility: visible;
+  }
+  .movil .velo {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    background: #10251e80;
+    border: 0;
+  }
+  .compacto aside :is(nav h2, nav a span, .marca strong, .local div, .ajustes span) {
+    display: block;
+  }
+  .barra {
+    height: 54px;
+  }
+  .barra > div {
+    gap: 7px;
+  }
+  main {
+    padding-top: 22px;
+  }
+  .negocio {
+    max-width: 45%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 480px) {
+  .barra .division,
+  .barra > div > span,
+  .barra > div > app-icono {
+    display: none;
+  }
+}

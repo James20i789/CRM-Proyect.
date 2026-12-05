@@ -1,0 +1,148 @@
+<div class="cab">
+  <div>
+    <h1>Dashboard</h1>
+    <p>Resumen comercial de {{ negocio.perfil()?.nombreComercial || 'tu negocio' }}.</p>
+  </div>
+  <div class="acciones">
+    <label class="rango"
+      ><app-icono nombre="fecha" /><select
+        aria-label="Periodo del dashboard"
+        [(ngModel)]="dias"
+        (ngModelChange)="actualizar()"
+      >
+        <option [ngValue]="7">Últimos 7 días</option>
+        <option [ngValue]="14">Últimos 14 días</option>
+        <option [ngValue]="30">Últimos 30 días</option>
+      </select></label
+    ><a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a>
+  </div>
+</div>
+<app-estado [error]="error()" [cargando]="cargando()" [reintento]="true" (reintentar)="actualizar()" />
+@if (resumen && crm) {
+  <div class="pila">
+    <div class="kpis">
+      @for (t of tarjetas; track t.titulo) {
+        <article class="panel kpi">
+          <div class="fila">
+            <span class="pastilla-icon {{ t.clase }}"><app-icono [nombre]="t.icono" /></span
+            >{{ t.titulo }}
+          </div>
+          <b class="num importe">{{ t.valor }}</b
+          ><small class="muted">{{ t.pie }}</small>
+        </article>
+      }
+    </div>
+    <div class="analisis">
+      <section class="panel">
+        <div class="cardhead">
+          <div>
+            <h2>Evolución de ventas</h2>
+            <p class="sub">{{ negocio.fecha(desde) }} – {{ negocio.fecha(hasta) }}</p>
+          </div>
+          <span class="leyenda"><i></i> Ingreso neto</span>
+        </div>
+        <div class="grafico" [attr.aria-label]="'Ingresos diarios en ' + resumen.moneda">
+          <div class="eje">
+            @for (n of [1, 0.75, 0.5, 0.25, 0]; track n) {
+              <small>{{ (max * n).toLocaleString('es-PE', { maximumFractionDigits: 2 }) }}</small>
+            }
+          </div>
+          <div class="trazado">
+            <div class="rejilla" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="columnas">
+              @for (b of barras; track b.fecha; let i = $index) {
+                <div
+                  class="columna"
+                  tabindex="0"
+                  [attr.aria-label]="b.fecha + ' ' + negocio.moneda(b.importe)"
+                >
+                  <div
+                    class="barra-dato"
+                    [class.ultima]="$last"
+                    [style.height.%]="(100 * b.importe) / max"
+                  ></div>
+                  <div class="valor">{{ b.fecha }} · {{ negocio.moneda(b.importe) }}</div>
+                  <small>
+                    @if (dias === 7) {
+                      {{ b.dia }}
+                    } @else if (i % 5 === 0 || $last) {
+                      {{ b.fecha.slice(-2) }}
+                    }
+                  </small>
+                </div>
+              }
+            </div>
+            @if (!resumen.ventas) {
+              <span class="sin-cobros">Sin cobros en este periodo</span>
+            }
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="cardhead">
+          <div>
+            <h2>Medios de pago</h2>
+            <p class="sub">Distribución del importe cobrado</p>
+          </div>
+        </div>
+        <div class="anillo" [style.background]="anillo">
+          <div>
+            <small>Total aplicado</small><b>{{ negocio.moneda(totalMedios) }}</b>
+          </div>
+        </div>
+        @for (m of medios; track m.metodo; let i = $index) {
+          <div class="medio">
+            <span><i [style.background]="colores[i]"></i>{{ etiqueta(m.metodo) }}</span
+            ><b>{{ negocio.moneda(m.importeAplicado) }}</b>
+          </div>
+        } @empty {
+          <div class="vacio">Sin pagos en el periodo.</div>
+        }
+      </section>
+    </div>
+    <div class="dos">
+      <section class="panel">
+        <div class="cardhead">
+          <div>
+            <h2>Productos más vendidos</h2>
+            <p class="sub">Unidades individuales y de combos</p>
+          </div>
+          <a class="iconbtn" routerLink="/reportes" aria-label="Ver reporte de productos"
+            ><app-icono nombre="ir"
+          /></a>
+        </div>
+        @for (p of productos.slice(0, 5); track p.productoId) {
+          <div class="par">
+            <span class="fila"
+              ><span class="inicial"><app-icono nombre="paquete" /></span>{{ p.nombre }}</span
+            ><b>{{ p.unidades }} ud.</b>
+          </div>
+        } @empty {
+          <div class="vacio">Aún no hay productos vendidos en el periodo.</div>
+        }
+      </section>
+      <section class="panel">
+        <div class="cardhead">
+          <div>
+            <h2>Alertas de stock</h2>
+            <p class="sub">Existencias al mínimo o por debajo</p>
+          </div>
+          <a class="iconbtn" routerLink="/productos" aria-label="Ver productos"
+            ><app-icono nombre="ir"
+          /></a>
+        </div>
+        @for (p of stock.slice(0, 5); track p.productoId) {
+          <div class="par">
+            <div>
+              <b>{{ p.nombre }}</b
+              ><small>{{ p.categoriaNombre }}</small>
+            </div>
+            <span class="etiqueta aviso">{{ p.stockActual }} disponibles</span>
+          </div>
+        } @empty {
+          <div class="vacio">Sin productos pendientes de reposición.</div>
+        }
+      </section>
+    </div>
+  </div>
+}
