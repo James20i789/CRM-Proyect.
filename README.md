@@ -142,7 +142,7 @@ Para el gate completo, usa un esquema de pruebas, aplica los cinco scripts en el
     </td>
     <td valign="middle">
       <strong><code>@author JamesRios</code></strong><br>
-      Programador en desarrollo y autor de este proyecto <strong>CRM - Full Stack</strong>.
+      Programador en desarrollo | Autor de este proyecto | <strong>CRM - Full Stack</strong>.
       <br><br>
       <a href="https://github.com/James20i789">@James20i789</a> · <a href="https://www.instagram.com/jamechouu.rs__/">Instagram</a> · <a href="https://web.facebook.com/james.alfredo.3979489/">Facebook</a>
     </td>
