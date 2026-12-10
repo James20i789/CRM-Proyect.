@@ -4,6 +4,8 @@ import { filter } from 'rxjs';
 import { Icono, IconoNombre } from '../shared/icono';
 import { Negocio, etiqueta } from '../core/negocio';
 import { mensajeError } from '../shared/vista';
+import { AuthService } from '../core/auth';
+import { Api } from '../core/api';
 interface Enlace {
   ruta: string;
   nombre: string;
@@ -17,6 +19,7 @@ const grupos: { titulo: string; enlaces: Enlace[] }[] = [
       { ruta: 'dashboard', nombre: 'Dashboard', icono: 'dashboard' },
       { ruta: 'pos', nombre: 'Punto de venta', icono: 'pos' },
       { ruta: 'ventas', nombre: 'Ventas', icono: 'ventas' },
+      { ruta: 'entregas', nombre: 'Entregas', icono: 'paquete' },
       { ruta: 'caja', nombre: 'Caja', icono: 'caja' },
     ],
   },
@@ -35,7 +38,8 @@ const grupos: { titulo: string; enlaces: Enlace[] }[] = [
   { titulo: 'Análisis', enlaces: [{ ruta: 'reportes', nombre: 'Reportes', icono: 'reportes' }] },
 ];
 @Component({
-  selector: 'app-root',
+  selector: 'app-layout',
+  providers: [Api, Negocio],
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono],
   templateUrl: './layout.html',
   styleUrl: './layout.css',
@@ -43,7 +47,17 @@ const grupos: { titulo: string; enlaces: Enlace[] }[] = [
 export class Layout {
   negocio = inject(Negocio);
   router = inject(Router);
-  grupos = grupos;
+  auth = inject(AuthService);
+  get grupos() {
+    return grupos
+      .map((g) => ({
+        ...g,
+        enlaces: g.enlaces.filter(
+          (e) => this.auth.permite(e.ruta) && (!e.flag || this.negocio.perfil()?.[e.flag]),
+        ),
+      }))
+      .filter((g) => g.enlaces.length);
+  }
   etiqueta = etiqueta;
   movil = false;
   compacto = false;
@@ -52,7 +66,7 @@ export class Layout {
     const ruta = this.router.url.split(/[/?]/)[1];
     return (
       grupos.flatMap((g) => g.enlaces).find((e) => e.ruta === ruta)?.nombre ??
-      (ruta === 'configuracion' ? 'Configuración' : 'Dashboard')
+      (ruta === 'configuracion' ? 'Configuración' : 'Acceso denegado')
     );
   }
   constructor() {

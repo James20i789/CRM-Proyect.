@@ -7,6 +7,7 @@
 ### Alta de categoria
 # @name altaCategoria
 POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -15,12 +16,15 @@ Content-Type: application/json
 
 ### Listado de categorias
 GET {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Consultar categoria
 GET {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Reemplazar categoria
 PUT {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -30,6 +34,7 @@ Content-Type: application/json
 ### Alta de cliente
 # @name altaCliente
 POST {{baseUrl}}/clientes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -43,12 +48,15 @@ Content-Type: application/json
 
 ### Listado de clientes
 GET {{baseUrl}}/clientes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Consultar cliente
 GET {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Reemplazar cliente
 PUT {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -63,6 +71,7 @@ Content-Type: application/json
 ### Alta de producto
 # @name altaProducto
 POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -76,12 +85,15 @@ Content-Type: application/json
 
 ### Listado de productos
 GET {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Consultar producto
 GET {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Reemplazar producto
 PUT {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -96,6 +108,7 @@ Content-Type: application/json
 ### Alta de combo
 # @name altaCombo
 POST {{baseUrl}}/combos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -111,12 +124,15 @@ Content-Type: application/json
 
 ### Listado de combos
 GET {{baseUrl}}/combos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Consultar combo
 GET {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Reemplazar combo
 PUT {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -133,6 +149,7 @@ Content-Type: application/json
 ### Alta de modificador
 # @name altaModificador
 POST {{baseUrl}}/modificadores
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -141,12 +158,15 @@ Content-Type: application/json
 
 ### Listado de modificadores
 GET {{baseUrl}}/modificadores
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Consultar modificador
 GET {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Reemplazar modificador
 PUT {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {
@@ -155,15 +175,20 @@ Content-Type: application/json
 
 ### Desactivar combo
 DELETE {{baseUrl}}/combos/{{altaCombo.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Desactivar producto
 DELETE {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Desactivar categoria
 DELETE {{baseUrl}}/categorias/{{altaCategoria.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Desactivar modificador
 DELETE {{baseUrl}}/modificadores/{{altaModificador.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Desactivar cliente
 DELETE {{baseUrl}}/clientes/{{altaCliente.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}

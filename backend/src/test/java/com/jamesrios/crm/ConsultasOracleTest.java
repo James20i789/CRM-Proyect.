@@ -24,9 +24,10 @@ import java.util.*;
 @EnabledIfEnvironmentVariable(named = "CRM_TEST_ORACLE", matches = "true")
 @ActiveProfiles("prod")
 @SpringBootTest
+@org.springframework.context.annotation.Import(PeticionesAdmin.class)
 @AutoConfigureMockMvc
 @Transactional
-class ConsultasOracleTest {
+class ConsultasOracleTest extends ClaveJwtPrueba {
     private static final LocalDate CORTE = LocalDate.of(2025, 6, 30);
     private static final String API = "/api/v1/";
     @Autowired MockMvc mvc;

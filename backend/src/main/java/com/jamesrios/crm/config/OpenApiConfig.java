@@ -18,6 +18,21 @@ import org.springframework.context.annotation.Configuration;
         description = "U1.S1–S6 · Configuración, CRM, catálogo, POS y reportes empresariales"))
 public class OpenApiConfig {
     @Bean
+    OpenApiCustomizer autenticacion() {
+        return api -> {
+            api.getComponents().addSecuritySchemes("sesion", new io.swagger.v3.oas.models.security.SecurityScheme()
+                    .type(io.swagger.v3.oas.models.security.SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT"));
+            api.getPaths().forEach((ruta, path) -> path.readOperations().forEach(op -> {
+                error(op.getResponses(), "401", "Credenciales inválidas o sesión caducada");
+                if (!ruta.equals("/api/v1/auth/login")) {
+                    op.addSecurityItem(new io.swagger.v3.oas.models.security.SecurityRequirement().addList("sesion"));
+                    error(op.getResponses(), "403", "Permiso insuficiente");
+                }
+            }));
+        };
+    }
+
+    @Bean
     OpenApiCustomizer erroresDeMaestros() {
         var colecciones = Set.of("/api/v1/categorias", "/api/v1/clientes", "/api/v1/productos",
                 "/api/v1/combos", "/api/v1/modificadores");
@@ -50,6 +65,7 @@ public class OpenApiConfig {
     OpenApiCustomizer contratoPos() {
         return api -> api.getPaths().forEach((ruta, path) -> {
             if (!(ruta.startsWith("/api/v1/cajas") || ruta.startsWith("/api/v1/ventas")
+                    || ruta.startsWith("/api/v1/cocina/") || ruta.startsWith("/api/v1/salon/")
                     || ruta.equals("/api/v1/mesas") || ruta.equals("/api/v1/comandas"))) {
                 return;
             }

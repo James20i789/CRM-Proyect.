@@ -1,0 +1,20 @@
+@api = http://localhost:8080/api/v1
+
+### Acceso. Configurar las variables en el entorno local del cliente REST.
+# @name sesion
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{"usuario":"{{$processEnv CRM_USUARIO}}","clave":"{{$processEnv CRM_CLAVE}}"}
+
+### Cuenta actual
+GET {{api}}/auth/me
+Authorization: Bearer {{sesion.response.body.$.accessToken}}
+
+### Reporte global (ADMIN)
+GET {{api}}/reportes/resumen-ventas
+Authorization: Bearer {{sesion.response.body.$.accessToken}}
+
+### Comandas de preparación (COCINA, CAJERO o ADMIN)
+GET {{api}}/cocina/comandas
+Authorization: Bearer {{sesion.response.body.$.accessToken}}

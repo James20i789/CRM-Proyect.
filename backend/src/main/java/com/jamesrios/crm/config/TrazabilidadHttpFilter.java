@@ -10,6 +10,7 @@ import org.slf4j.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+@org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
 @Component
 public class TrazabilidadHttpFilter extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger(TrazabilidadHttpFilter.class);

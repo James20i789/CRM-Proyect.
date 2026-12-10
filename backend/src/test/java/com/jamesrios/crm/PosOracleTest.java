@@ -27,8 +27,9 @@ import java.util.concurrent.*;
 @EnabledIfEnvironmentVariable(named = "CRM_TEST_ORACLE", matches = "true")
 @ActiveProfiles("prod")
 @SpringBootTest
+@org.springframework.context.annotation.Import(PeticionesAdmin.class)
 @AutoConfigureMockMvc
-class PosOracleTest {
+class PosOracleTest extends ClaveJwtPrueba {
     static final String API = "/api/v1/";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;

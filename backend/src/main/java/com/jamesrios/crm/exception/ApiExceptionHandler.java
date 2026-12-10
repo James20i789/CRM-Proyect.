@@ -28,6 +28,17 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    ResponseEntity<ApiErrorResponseDTO> autenticacion(Exception ex, HttpServletRequest req) {
+        var respuesta = error(HttpStatus.UNAUTHORIZED, "NO_AUTENTICADO", "Credenciales inválidas o sesión caducada.", List.of(), req, ex);
+        return ResponseEntity.status(401).headers(respuesta.getHeaders()).header("WWW-Authenticate", "Bearer").body(respuesta.getBody());
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    ResponseEntity<ApiErrorResponseDTO> acceso(Exception ex, HttpServletRequest req) {
+        return error(HttpStatus.FORBIDDEN, "ACCESO_DENEGADO", "El rol no tiene permiso para esta operación.", List.of(), req, ex);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiErrorResponseDTO> validacion(MethodArgumentNotValidException ex, HttpServletRequest req) {
         List<ErrorCampo> campos = ex.getBindingResult().getFieldErrors().stream()
@@ -76,7 +87,7 @@ public class ApiExceptionHandler {
         return error(HttpStatus.NOT_FOUND, "CONFIGURACION_AUSENTE", ex.getMessage(), List.of(), req, ex);
     }
 
-    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class, IdentidadNoDisponibleException.class})
     ResponseEntity<ApiErrorResponseDTO> oracle(Exception ex, HttpServletRequest req) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, "ORACLE_NO_DISPONIBLE",
                 "No se pudo consultar Oracle.", List.of(), req, ex);

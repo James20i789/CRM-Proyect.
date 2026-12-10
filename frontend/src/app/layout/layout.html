@@ -4,7 +4,7 @@
     <button class="velo" aria-label="Cerrar menú" (click)="movil = false"></button>
   }
   <aside id="navegacion">
-    <a class="marca" routerLink="/dashboard" aria-label="Ágora · Dashboard"
+    <a class="marca" [routerLink]="auth.inicio" aria-label="Ágora · Inicio"
       ><span class="isotipo" aria-hidden="true"><i></i><i></i><i></i><i></i></span
       ><strong>ágora<span>.</span></strong></a
     >
@@ -13,24 +13,28 @@
         <section>
           <h2>{{ g.titulo }}</h2>
           @for (e of g.enlaces; track e.ruta) {
-            @if (!e.flag || negocio.perfil()?.[e.flag]) {
-              <a
-                [routerLink]="'/' + e.ruta"
-                routerLinkActive="activo"
-                ariaCurrentWhenActive="page"
-                [attr.aria-label]="e.nombre"
-                [title]="e.nombre"
-                ><app-icono [nombre]="e.icono" /><span>{{ e.nombre }}</span></a
-              >
-            }
+            <a
+              [routerLink]="'/' + e.ruta"
+              routerLinkActive="activo"
+              ariaCurrentWhenActive="page"
+              [attr.aria-label]="e.nombre"
+              [title]="e.nombre"
+              ><app-icono [nombre]="e.icono" /><span>{{ e.nombre }}</span></a
+            >
           }
         </section>
       }
     </nav>
     <div class="fondo">
-      <a class="ajustes" routerLink="/configuracion" routerLinkActive="activo" aria-label="Configuración"
-        ><app-icono nombre="configuracion" /><span>Configuración</span></a
-      >
+      @if (auth.permite('configuracion')) {
+        <a
+          class="ajustes"
+          routerLink="/configuracion"
+          routerLinkActive="activo"
+          aria-label="Configuración"
+          ><app-icono nombre="configuracion" /><span>Configuración</span></a
+        >
+      }
       <div class="local">
         <span class="local-icon"><app-icono nombre="tienda" /></span>
         <div>
@@ -53,14 +57,12 @@
         ><span class="division"></span><span>Panel de gestión</span
         ><app-icono nombre="derecha" [tam]="14" /><b>{{ pagina }}</b>
       </div>
-      <a routerLink="/configuracion" class="negocio"
-        ><span class="indicador"></span
-        >{{
-          negocio.perfil()?.nombreComercial ||
-            'Configuración del
-        negocio'
-        }}</a
-      >
+      <div class="sesion">
+        <span class="negocio"
+          >{{ auth.cuenta()?.usuario }} · {{ etiqueta(auth.cuenta()?.rol || '') }}</span
+        >
+        <button class="btn" type="button" (click)="auth.salir()">Salir</button>
+      </div>
     </header>
     <main id="contenido">
       @if (error && !negocio.perfil()) {

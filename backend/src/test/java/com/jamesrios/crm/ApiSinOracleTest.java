@@ -1,6 +1,10 @@
 package com.jamesrios.crm;
 
 import org.junit.jupiter.api.Test;
+import java.time.Instant;
+import com.jamesrios.crm.config.JwtConfig;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,20 +22,34 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=prueba", "spring.datasource.password=prueba",
         "spring.datasource.hikari.connection-timeout=400"
 })
+@org.springframework.context.annotation.Import(PeticionesAdmin.class)
 @AutoConfigureMockMvc
-class ApiSinOracleTest {
+class ApiSinOracleTest extends ClaveJwtPrueba {
     private static final String CONFIG = "/api/v1/configuracion-negocio";
     @Autowired MockMvc mvc;
+    @Autowired JwtEncoder encoder;
+
+    @Test
+    void cuentaNoVerificableDevuelve503ConTraza() throws Exception {
+        Instant ahora = Instant.now();
+        var claims = JwtClaimsSet.builder().issuer(JwtConfig.EMISOR).subject("prueba")
+                .issuedAt(ahora).expiresAt(ahora.plusSeconds(60)).claim("uid", 1L).claim("rol", "ADMIN").build();
+        var jwt = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + jwt.getTokenValue()))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.codigo").value("ORACLE_NO_DISPONIBLE"))
+                .andExpect(jsonPath("$.traceId").isString());
+    }
 
     @Test
     void corsSoloAceptaElOrigenAngularYLasCabecerasDelPos() throws Exception {
         String ruta = "/api/v1/ventas";
         mvc.perform(options(ruta).header("Origin", "http://localhost:4200")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "Content-Type,Idempotency-Key"))
+                        .header("Access-Control-Request-Headers", "Content-Type,Idempotency-Key,Authorization"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:4200"))
                 .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("Idempotency-Key")))
+                .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("Authorization")))
                 .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
         mvc.perform(options(ruta).header("Origin", "http://localhost:4200.example.org")
                         .header("Access-Control-Request-Method", "GET"))

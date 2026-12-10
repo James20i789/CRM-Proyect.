@@ -3,7 +3,8 @@
     <h1>Punto de venta</h1>
     <p>Selecciona productos y prepara el ticket.</p>
   </div>
-  <a class="btn" routerLink="/ventas"><app-icono nombre="ventas" /> Ver ventas</a>
+  @if (auth.permite('ventas')) { <a class="btn" routerLink="/ventas"><app-icono nombre="ventas" /> Ver ventas</a> }
+  @else { <a class="btn" routerLink="/entregas">Ver entregas</a> }
 </div>
 <app-estado
   [error]="pagando ? '' : error()"
@@ -14,7 +15,7 @@
 />
 @if (listo && !caja) {
   <div class="alerta espera">
-    <app-icono nombre="caja" /> La caja está cerrada. <a routerLink="/caja">Abrir caja</a>
+    <app-icono nombre="caja" /> La caja está cerrada. @if (auth.permite('caja')) { <a routerLink="/caja">Abrir caja</a> }
   </div>
 }
 <div class="pos">
@@ -90,7 +91,7 @@
         >
         <label
           >Modalidad<select aria-label="Modalidad" name="modalidad" [(ngModel)]="modalidad">
-            <option value="INMEDIATO">Cobro inmediato</option>
+            @if (auth.permite('caja')) { <option value="INMEDIATO">Cobro inmediato</option> }
             <option value="AL_ENTREGAR">Cobro al entregar</option>
           </select></label
         >

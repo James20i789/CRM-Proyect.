@@ -44,6 +44,7 @@ public class VentaController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @org.springframework.security.access.prepost.PreAuthorize("!hasRole('MESERO_VENDEDOR') or (#dto.cabecera().modalidad().name() == 'AL_ENTREGAR' and #dto.pagos().isEmpty())")
     public VentaResponseDTO registrar(
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaRequestDTO dto) {

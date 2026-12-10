@@ -1,0 +1,45 @@
+main {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: linear-gradient(135deg, var(--menta), var(--fondo) 65%);
+}
+section {
+  width: min(100%, 420px);
+  background: white;
+  border: 1px solid var(--linea);
+  border-top: 5px solid var(--verde);
+  border-radius: 18px;
+  padding: clamp(24px, 6vw, 42px);
+  box-shadow: 0 16px 55px #173f2610;
+}
+.marca {
+  font: 700 32px var(--display);
+  letter-spacing: -2px;
+  color: var(--bosque);
+  margin-bottom: 40px;
+}
+.marca span {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--bosque);
+  color: var(--lima);
+  border-radius: 11px;
+  font-size: 24px;
+}
+h1 {
+  font-size: 32px;
+}
+form {
+  margin-top: 26px;
+  display: grid;
+  gap: 19px;
+}
+button {
+  margin-top: 6px;
+  justify-content: center;
+  min-height: 44px;
+}

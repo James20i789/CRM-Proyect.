@@ -7,6 +7,7 @@
 ### Categoría de prueba
 # @name categoriaF3
 POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {"nombre":"Categoría {{lote}}"}
@@ -14,6 +15,7 @@ Content-Type: application/json
 ### Producto con impuesto incluido y cinco unidades físicas
 # @name productoF3
 POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {"nombre":"Café {{lote}}","categoriaId":{{categoriaF3.response.body.$.id}},"precioFinal":118,"controlaStock":true,"stockActual":5,"stockMinimo":1}
@@ -21,6 +23,7 @@ Content-Type: application/json
 ### Abrir caja
 # @name cajaF3
 POST {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-abrir
 
@@ -28,9 +31,11 @@ Idempotency-Key: {{lote}}-abrir
 
 ### Consultar caja activa
 GET {{baseUrl}}/cajas/abierta
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Ingreso manual justificado
 POST {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/movimientos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-manual
 
@@ -39,6 +44,7 @@ Idempotency-Key: {{lote}}-manual
 ### Cobro inmediato mixto
 # @name ventaF3
 POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-venta
 
@@ -50,10 +56,12 @@ Idempotency-Key: {{lote}}-venta
 
 ### Consultar ticket y vuelto
 GET {{baseUrl}}/ventas/{{ventaF3.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Abrir pedido con cobro al entregar
 # @name pedidoF3
 POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-pedido
 
@@ -65,6 +73,7 @@ Idempotency-Key: {{lote}}-pedido
 
 ### Entregar en mostrador con comanda desactivada
 PATCH {{baseUrl}}/ventas/{{pedidoF3.response.body.$.id}}/estado
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-entrega
 
@@ -72,6 +81,7 @@ Idempotency-Key: {{lote}}-entrega
 
 ### Cobrar el pedido entregado
 POST {{baseUrl}}/ventas/{{pedidoF3.response.body.$.id}}/cobro
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-cobro
 
@@ -79,6 +89,7 @@ Idempotency-Key: {{lote}}-cobro
 
 ### Anular el cobro mixto en su caja original
 POST {{baseUrl}}/ventas/{{ventaF3.response.body.$.id}}/anulacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-anular
 
@@ -86,18 +97,23 @@ Idempotency-Key: {{lote}}-anular
 
 ### Consultas operativas
 GET {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Mesas activas
 GET {{baseUrl}}/mesas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Pedidos de cocina
 GET {{baseUrl}}/comandas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Libro de movimientos
 GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/movimientos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Arqueo y cierre
 POST {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/cierre
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-cierre
 
@@ -105,6 +121,8 @@ Idempotency-Key: {{lote}}-cierre
 
 ### Caja cerrada
 GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
 ### Listado de cajas
 GET {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}

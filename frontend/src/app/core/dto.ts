@@ -465,3 +465,10 @@ export interface VentaResponseDTO {
   detalles: VentaDetalleResponseDTO[];
   pagos: VentaPagoResponseDTO[];
 }
+
+export type ClientePos = Pick<ClienteResponseDTO, 'id' | 'nombre' | 'direccion'>;
+export type ComandaCocina = Pick<ComandaResponseDTO, 'pedidoId' | 'mesaId' | 'canal' | 'estadoServicio'> & {
+  detalles: Pick<VentaDetalleResponseDTO, 'id' | 'nombre' | 'cantidad' | 'nota' | 'modificadores'>[];
+};
+export interface Entrega { pedidoId: number; canal: VentaResponseDTO['canal']; mesaId: number | null; direccionEntrega: string | null }
+export interface EstadoPedido { pedidoId: number; estadoServicio: VentaResponseDTO['estadoServicio'] }

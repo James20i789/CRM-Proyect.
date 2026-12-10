@@ -2,14 +2,17 @@
 
 ### Salud de Oracle
 GET {{baseUrl}}/api/v1/health
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Accept: application/json
 
 ### Configuración vigente
 GET {{baseUrl}}/api/v1/configuracion-negocio
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Accept: application/json
 
 ### Reemplazar la configuración en un esquema de desarrollo
 PUT {{baseUrl}}/api/v1/configuracion-negocio
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 
 {

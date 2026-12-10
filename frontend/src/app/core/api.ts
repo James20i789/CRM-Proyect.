@@ -105,6 +105,14 @@ export class Api {
   ventas(f: FiltroVenta & { orden?: 'ID' | 'FECHA' | 'TOTAL'; direccion?: Orden } = {}) {
     return this.leer<D.ListaVentaResponseDTO>('ventas', f);
   }
+  cajaPos() { return this.leer<{ id: number | null }>('salon/caja'); }
+  clientesPos() { return this.leer<{ items: D.ClientePos[] }>('salon/clientes'); }
+  entregas() { return this.leer<{ items: D.Entrega[] }>('salon/entregas'); }
+  entregar(id: number) { return this.comando<D.EstadoPedido>('salon/pedidos/' + id + '/entrega', {}, 'PATCH'); }
+  cocina() { return this.leer<{ items: D.ComandaCocina[] }>('cocina/comandas'); }
+  preparar(id: number, estado: 'LISTO' | 'EN_PREPARACION') {
+    return this.comando<D.EstadoPedido>('cocina/comandas/' + id + '/estado', { estado }, 'PATCH');
+  }
   cajas() {
     return this.leer<D.ListaCajaResponseDTO>('cajas');
   }

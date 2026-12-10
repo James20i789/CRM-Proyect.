@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, inject, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import Decimal from 'decimal.js';
@@ -9,6 +9,7 @@ import { Icono } from '../../shared/icono';
 import { Pago } from '../../shared/pago';
 import { Dialogo } from '../../shared/dialogo';
 import { EstadoVista } from '../../shared/estado';
+import { AuthService } from '../../core/auth';
 interface Articulo {
   id: number;
   tipo: 'producto' | 'combo';
@@ -29,9 +30,13 @@ interface Linea {
   styleUrl: './pos.css',
 })
 export class Pos extends Vista implements OnInit {
-  caja: D.CajaResponseDTO | null = null;
+  auth = inject(AuthService);
+  caja: number | null = null;
+  get modalidadInicial(): D.VentaCabeceraRequestDTO['modalidad'] {
+    return this.auth.permite('caja') ? 'INMEDIATO' : 'AL_ENTREGAR';
+  }
   catalogo: Articulo[] = [];
-  clientes: D.ClienteResponseDTO[] = [];
+  clientes: D.ClientePos[] = [];
   mesas: D.MesaResponseDTO[] = [];
   mods: D.ModificadorResponseDTO[] = [];
   lineas: Linea[] = [];
@@ -39,7 +44,7 @@ export class Pos extends Vista implements OnInit {
   mesaId: number | null = null;
   direccion = '';
   canal: Canal = 'MOSTRADOR';
-  modalidad: D.VentaCabeceraRequestDTO['modalidad'] = 'INMEDIATO';
+  modalidad: D.VentaCabeceraRequestDTO['modalidad'] = this.modalidadInicial;
   texto = '';
   grupo = '';
   descuento: number | null = 0;
@@ -57,8 +62,8 @@ export class Pos extends Vista implements OnInit {
         return Promise.all([
           this.api.productos.listar(),
           this.api.combos.listar(),
-          this.api.clientes.listar(),
-          this.api.cajaAbierta(),
+          this.api.clientesPos(),
+          this.api.cajaPos(),
           this.api.modificadores.listar(),
           cfg.usaMesas ? this.api.mesas() : Promise.resolve({ items: [] }),
         ]);
@@ -87,7 +92,7 @@ export class Pos extends Vista implements OnInit {
           ),
         ];
         this.clientes = cl.items;
-        this.caja = caja;
+        this.caja = caja.id;
         this.mods = m.items;
         this.mesas = mesas.items;
         this.listo = true;
@@ -149,7 +154,7 @@ export class Pos extends Vista implements OnInit {
       if (!this.caja) throw Error('Abre una caja para vender.');
       const r = await this.api.vender({
         cabecera: {
-          cajaId: this.caja.id,
+          cajaId: this.caja,
           clienteId: this.clienteId,
           canal: this.canal,
           modalidad: this.modalidad,
@@ -176,7 +181,7 @@ export class Pos extends Vista implements OnInit {
       this.mesaId = null;
       this.direccion = '';
       this.canal = 'MOSTRADOR';
-      this.modalidad = 'INMEDIATO';
+      this.modalidad = this.modalidadInicial;
       await this.actualizar();
     });
   }

@@ -1,14 +1,17 @@
-import { provideZoneChangeDetection } from '@angular/core';
+import { Component, provideZoneChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { provideHttpClient } from '@angular/common/http';
-import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import { withInterceptors, provideHttpClient } from '@angular/common/http';
+import { RouterOutlet, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app/app.routes';
-import { Layout } from './app/layout/layout';
+import { authInterceptor } from './app/core/auth.interceptor';
 
-bootstrapApplication(Layout, {
+@Component({ selector: 'app-root', imports: [RouterOutlet], template: '<router-outlet />' })
+class App {}
+
+bootstrapApplication(App, {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
-    provideHttpClient(),
+    provideHttpClient(withInterceptors([authInterceptor])),
     provideRouter(
       routes,
       withComponentInputBinding(),

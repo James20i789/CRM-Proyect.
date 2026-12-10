@@ -9,7 +9,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F3 · U1.S4 | Caja, POS, cocina, reservas, cobros mixtos, puntos, métricas CRM y anulación atómica | Disponible |
 | F4 · U1.S5–S6 | Perfil 360°, segmentación, reportes y CORS | Disponible |
 | F5 · U2.S1–S3 | SPA Angular 21 LTS, catálogo y CRM, POS, caja, dashboard y reportes | Disponible |
-| F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Planificado |
+| F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Disponible |
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Planificado |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
@@ -23,15 +23,18 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 3. Ejecuta con **F5** `database/oracle/fase-2/01_catalogo_crm.sql` una vez. Omite este paso si ya aplicaste la Fase 2.
 4. Ejecuta con **F5** `database/oracle/fase-3/01_caja_ventas.sql` una vez. Omite este paso si ya aplicaste la Fase 3.
 5. Ejecuta con **F5** `database/oracle/fase-4/01_consultas.sql` una vez para añadir los umbrales RFM y el índice de fecha de cobro a la instalación de Fase 3.
-6. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
-7. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
+6. Ejecuta con **F5** `database/oracle/fase-6/01_seguridad.sql` una vez. Este script crea las tablas de identidad y los cuatro roles. Para habilitar cuentas de prueba, sigue las instrucciones de acceso de esta página.
+7. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
+8. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
 
 | Variable | Uso |
 |---|---|
 | `ORACLE_URL` | URL JDBC Thin de tu servicio con formato `jdbc:oracle:thin:@//HOST:PUERTO/SERVICIO_PDB` |
 | `ORACLE_USER` | Usuario propietario del esquema preparado |
 | `ORACLE_PASSWORD` | Contraseña del usuario, inyectada en ejecución |
-| `SPRING_PROFILES_ACTIVE` | `dev` por defecto. Permite iniciar la API con la instancia apagada y consultar su disponibilidad. `prod` exige la conexión y valida el esquema al arrancar. |
+| `SPRING_PROFILES_ACTIVE` | `dev` por defecto. Permite iniciar la API con la instancia apagada. `prod` exige la conexión y valida el esquema al arrancar. |
+| `JWT_SECRET_BASE64` | Clave aleatoria Base64 de al menos 32 bytes, compartida por las instancias de la API. Genera una con `openssl rand -base64 32` e inyéctala desde tu gestor de secretos. |
+| `JWT_TTL_MINUTES` | Duración del token en minutos. Predeterminado 30, rango 1–1440. |
 | `SERVER_PORT` | Puerto HTTP opcional |
 | `CRM_TEST_ORACLE` | Usa `true` para incluir las pruebas que necesitan un esquema Oracle de pruebas inicializado |
 
@@ -59,7 +62,7 @@ Todas las colecciones admiten `GET` y `POST`. Cada registro admite `GET`, `PUT` 
 
 La baja lógica devuelve `204`. El registro queda fuera de listados, consultas y ediciones. Oracle conserva la fila y reserva los teléfonos y nombres sujetos a unicidad. Para dar de baja un producto de un combo activo, primero actualiza o desactiva el combo. Las referencias nuevas requieren maestros activos.
 
-Las colecciones de ejemplos están en [fase-1.http](backend/http/fase-1.http) y [fase-2.http](backend/http/fase-2.http). Cada petición recibe un `X-Trace-Id`. El JSON de error incluye `codigo`, `mensaje`, `campos`, `ruta`, `fecha` y el mismo `traceId`. La consola emite logs JSON ECS. En `dev`, las entradas de servicio y repositorio permiten seguir la operación con ese identificador. Las trazas de capa registran el método y omiten los valores del DTO. La autenticación corresponde a F6.
+Las colecciones de ejemplos están en [fase-1.http](backend/http/fase-1.http) y [fase-2.http](backend/http/fase-2.http). Cada petición recibe un `X-Trace-Id`. El JSON de error incluye `codigo`, `mensaje`, `campos`, `ruta`, `fecha` y el mismo `traceId`. La consola emite logs JSON ECS. En `dev`, las entradas de servicio y repositorio permiten seguir la operación con ese identificador. Las trazas de capa registran el método y omiten los valores del DTO. Las colecciones HTTP aceptan el token del cliente REST en la variable de entorno local `CRM_TOKEN`.
 
 ### Caja y POS
 
@@ -118,11 +121,11 @@ Las fechas usan el calendario de la zona del negocio. En ventas y reportes, `des
 
 Puedes ajustar estos umbrales en la fila del negocio de `REGLA_CRM` desde SQL Developer. Las consultas leen los valores confirmados al iniciar su transacción. El ticket promedio global se calcula sobre los tickets individuales. Una selección vacía devuelve cero en los totales y una lista vacía de periodos.
 
-**Integración Angular.** CORS admite el origen exacto `http://localhost:4200` en `/api/v1/**`, incluida la cabecera `Idempotency-Key` del POS. El navegador puede leer `Location` y `X-Trace-Id`. Las consultas registran el nombre de operación, su duración y el identificador de traza. [Ejemplos HTTP de Fase 4](backend/http/fase-4.http)
+**Integración Angular.** CORS admite el origen exacto `http://localhost:4200` en `/api/v1/**`, incluidas las cabeceras `Authorization` e `Idempotency-Key`. El navegador puede leer `Location` y `X-Trace-Id`. Las consultas registran el nombre de operación, su duración y el identificador de traza. [Ejemplos HTTP de Fase 4](backend/http/fase-4.http)
 
 ## Ejecutar la SPA Angular
 
-Con la API de Fase 4 conectada a Oracle, abre otra terminal en `frontend/`. Usa Node.js 22.12 o posterior de la rama 22, o Node.js 24 LTS. La aplicación usa Angular 21.2.27, Angular CLI 21.2.32, TypeScript estricto y CSS por componente.
+Con la API autenticada conectada a Oracle, abre otra terminal en `frontend/`. Usa Node.js 22.12 o posterior de la rama 22, o Node.js 24 LTS. La aplicación usa Angular 21.2.27, Angular CLI 21.2.32, TypeScript estricto y CSS por componente.
 
 ```sh
 npm ci
@@ -144,11 +147,38 @@ Para comprobar una venta mixta en un esquema de prueba, abre caja con 100, regis
 
 Ejecuta `npm run build` para generar la distribución en `frontend/dist/crm/browser/`. Al servir ese directorio usa una ruta de respaldo a `index.html` para la navegación de Angular y reenvía `/api/` al backend. La fuente y los iconos se sirven con la aplicación.
 
+## Acceso y permisos
+
+Cada usuario activo tiene un rol en Oracle. Para probar la SPA en un esquema de desarrollo, genera cuatro contraseñas distintas y sus hashes BCrypt de coste 12. Con Apache `htpasswd -nBC 12 demo` introduces cada contraseña en el terminal de forma interactiva. Copia únicamente el hash situado después de `demo:`. En SQL Developer, ejecuta con **F5** la semilla opcional y pega los hashes en el orden solicitado. Una segunda ejecución conserva las cuentas existentes. [Semilla de usuarios demo](database/oracle/03_security_seed.sql)
+
+| Cuenta de prueba | Funciones |
+|---|---|
+| `demo.admin` · ADMIN | Configuración, catálogo, CRM, caja, ventas, cocina y reportes globales. |
+| `demo.cajero` · CAJERO | Gestión de clientes y ficha 360°, apertura y cierre de caja, movimientos, pedidos, cobros y anulaciones. |
+| `demo.mesero` · MESERO_VENDEDOR | Consulta del catálogo para tomar pedidos, selección de cliente o mesa, registro de pedidos al entregar y confirmación de entregas. |
+| `demo.cocina` · COCINA | Consulta de cantidades, notas y modificadores de comandas. Inicia la preparación y marca el pedido listo. |
+
+Angular redirige a `/login` al abrir una ruta protegida sin sesión. Tras el ingreso abre el panel del rol. El token se conserva en `sessionStorage` de la pestaña. Al recargar, la SPA consulta `GET /api/v1/auth/me`. Al expirar el token o recibir un 401, vuelve al login. Un 403 abre la vista de acceso denegado.
+
+Para usar la API, envía `usuario` y `clave` a `POST /api/v1/auth/login`. La respuesta incluye `accessToken`, `expiraEn` y `cuenta`. Usa el token en Swagger con **Authorize** o envíalo en la cabecera `Authorization: Bearer <token>` sobre HTTPS en producción. La API verifica firma HS256, emisor, expiración, cuenta activa y rol vigente. Un cambio de rol o una baja en Oracle invalida el acceso con el token anterior. La rotación de la clave de firma invalida los tokens emitidos con ella. [Colección de acceso](backend/http/fase-6.http)
+
+Los permisos operativos se aplican antes de ejecutar o recuperar un comando idempotente. Cocina lee `GET /api/v1/cocina/comandas` y actualiza preparación o listo con `PATCH /api/v1/cocina/comandas/{id}/estado`. Salón consulta `GET /api/v1/salon/entregas` y registra `PATCH /api/v1/salon/pedidos/{id}/entrega`. Los DTO de salón exponen el identificador de la caja abierta y los datos de cliente necesarios para un pedido. El arqueo y el historial financiero requieren permisos de caja.
+
+### Comprobar el relevo de un pedido
+
+En un esquema de pruebas, usa cuatro sesiones de navegador independientes o cierra sesión al cambiar de cuenta.
+
+1. Con `demo.admin`, habilita la comanda y registra un producto. Con `demo.cajero`, abre la caja.
+2. Con `demo.mesero`, agrega el producto en **Punto de venta**, registra el pedido al entregar y anota su número. Abrir `/caja` con esta cuenta debe llevar a **Acceso denegado**.
+3. Con `demo.cocina`, busca ese número en **Comandas**, inicia la preparación y márcalo listo. Verifica que la comanda muestre cantidades y notas, y que abrir `/clientes` lleve a **Acceso denegado**.
+4. Con `demo.mesero`, registra la entrega. Con `demo.cajero`, cobra el pedido desde **Ventas**. Para comprobar la reversión, anula el ticket con un motivo antes de cerrar la caja y concilia el efectivo contado.
+5. Recarga una vista para comprobar la restauración de sesión. Tras pulsar **Salir**, vuelve a una ruta protegida y verifica que se abra **Iniciar sesión**.
+
 ## Pruebas reproducibles
 
 Desde `backend/`, ejecuta `mvn clean verify` para comprobar Swagger, OpenAPI, parámetros inválidos y respuestas de la API con Oracle indisponible.
 
-Para el gate completo, usa un esquema de pruebas, aplica los cinco scripts en el orden anterior y establece `ORACLE_URL`, `ORACLE_USER` y `ORACLE_PASSWORD`. Ejecuta `CRM_TEST_ORACLE=true mvn clean verify`. El perfil `prod` valida los mapeos contra Oracle. `MaestrosOracleTest` usa peticiones independientes para comprobar los cinco CRUD, CLOB, unicidad, referencias, bajas, sustitución y rollback de recetas, y concurrencia. Retira sus propias filas al terminar. `PosOracleTest` necesita una caja inicialmente cerrada y un esquema de pruebas dedicado. Verifica el estado persistido tras commit o rollback, las reposiciones, el libro de caja, la fidelización y los reintentos concurrentes. `ConsultasOracleTest` verifica las agregaciones contra comprobantes con fechas controladas, anulaciones posteriores, cobros mixtos y cambios de receta. Sus transacciones de prueba se revierten al terminar.
+Para el gate completo, usa un esquema de pruebas, aplica el esquema, las migraciones y la semilla del negocio en el orden anterior y establece `ORACLE_URL`, `ORACLE_USER` y `ORACLE_PASSWORD`. Ejecuta `CRM_TEST_ORACLE=true mvn clean verify`. El perfil `prod` valida los mapeos contra Oracle. `MaestrosOracleTest` usa peticiones independientes para comprobar los cinco CRUD, CLOB, unicidad, referencias, bajas, sustitución y rollback de recetas, y concurrencia. Retira sus propias filas al terminar. `SeguridadOracleTest` crea sus propias cuentas temporales y comprueba autenticación, permisos, caducidad, integridad de la firma y cambios de rol o estado. `PosOracleTest` necesita una caja inicialmente cerrada y un esquema de pruebas dedicado. Verifica el estado persistido tras commit o rollback, las reposiciones, el libro de caja, la fidelización y los reintentos concurrentes. `ConsultasOracleTest` verifica las agregaciones contra comprobantes con fechas controladas, anulaciones posteriores, cobros mixtos y cambios de receta. Sus transacciones de prueba se revierten al terminar.
 
 ## Organización
 

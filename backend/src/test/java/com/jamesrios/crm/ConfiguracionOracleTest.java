@@ -18,8 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIfEnvironmentVariable(named = "CRM_TEST_ORACLE", matches = "true")
 @ActiveProfiles("prod")
 @SpringBootTest
+@org.springframework.context.annotation.Import(PeticionesAdmin.class)
 @AutoConfigureMockMvc
-class ConfiguracionOracleTest {
+class ConfiguracionOracleTest extends ClaveJwtPrueba {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
 

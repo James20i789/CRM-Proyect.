@@ -14,7 +14,7 @@
   </div>
   <div class="acciones">
     <button class="btn" (click)="actualizar()"><app-icono nombre="recargar" /> Actualizar</button
-    ><a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a>
+    >@if (auth.permite('pos')) { <a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a> }
   </div>
 </div>
 <app-estado
@@ -64,7 +64,14 @@
             </div>
           </div>
         }
-        <div class="pie"><button class="btn" (click)="verPedido(c.pedidoId)">Ver pedido</button></div>
+        <div class="pie">
+          @if (auth.permite('ventas')) { <button class="btn" (click)="verPedido(c.pedidoId)">Ver pedido</button> }
+          @if (c.estadoServicio === 'PENDIENTE' || c.estadoServicio === 'EN_PREPARACION') {
+            <button class="btn primario" [disabled]="guardando()" (click)="preparar(c)">
+              {{ c.estadoServicio === 'PENDIENTE' ? 'Iniciar preparación' : 'Marcar listo' }}
+            </button>
+          }
+        </div>
       </section>
     } @empty {
       <div class="panel vacio">Sin comandas pendientes.</div>

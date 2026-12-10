@@ -8,8 +8,13 @@ import { Pos } from './features/pos/pos';
 import { Ventas } from './features/ventas/ventas';
 import { Reportes } from './features/reportes/reportes';
 
-export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
+import { Layout } from './layout/layout';
+import { Login, AccesoDenegado } from './features/acceso/acceso';
+import { Entregas } from './features/entregas/entregas';
+import { authGuard, roleGuard, inicioGuard, invitadoGuard } from './core/auth.guards';
+
+const protegidas: Routes = [
+  { path: 'entregas', component: Entregas, title: 'Entregas · Ágora' },
   { path: 'dashboard', component: Dashboard, title: 'Dashboard · Ágora' },
   { path: 'pos', component: Pos, title: 'Punto de venta · Ágora' },
   { path: 'caja', component: Caja, title: 'Caja y arqueo · Ágora' },
@@ -33,5 +38,18 @@ export const routes: Routes = [
     data: { tipo },
     title: nombre + ' · Ágora',
   })),
-  { path: '**', redirectTo: 'dashboard' },
+];
+export const routes: Routes = [
+  { path: 'login', component: Login, canActivate: [invitadoGuard], title: 'Iniciar sesión · Ágora' },
+  {
+    path: '',
+    component: Layout,
+    canActivate: [authGuard],
+    children: [
+      { path: '', pathMatch: 'full', component: Login, canActivate: [inicioGuard] },
+      { path: 'acceso-denegado', component: AccesoDenegado, title: 'Acceso denegado · Ágora' },
+      ...protegidas.map((ruta) => ({ ...ruta, canActivate: [roleGuard] })),
+      { path: '**', redirectTo: '' },
+    ],
+  },
 ];

@@ -10,7 +10,7 @@ public class CorsConfig implements WebMvcConfigurer {
         cors.addMapping("/api/v1/**")
                 .allowedOrigins("http://localhost:4200")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                .allowedHeaders("Content-Type", "Accept", "Idempotency-Key")
+                .allowedHeaders("Content-Type", "Accept", "Idempotency-Key", "Authorization")
                 .exposedHeaders("Location", "X-Trace-Id")
                 .allowCredentials(false);
     }

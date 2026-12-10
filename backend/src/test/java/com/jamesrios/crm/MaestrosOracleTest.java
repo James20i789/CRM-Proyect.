@@ -26,8 +26,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIfEnvironmentVariable(named = "CRM_TEST_ORACLE", matches = "true")
 @ActiveProfiles("prod")
 @SpringBootTest
+@org.springframework.context.annotation.Import(PeticionesAdmin.class)
 @AutoConfigureMockMvc
-class MaestrosOracleTest {
+class MaestrosOracleTest extends ClaveJwtPrueba {
     private static final String API = "/api/v1/";
     private static final Map<String, String> TABLAS = Map.of("combos", "COMBO", "productos", "PRODUCTO",
             "categorias", "CATEGORIA", "clientes", "CLIENTE", "modificadores", "MODIFICADOR");

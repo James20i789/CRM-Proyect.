@@ -1,0 +1,33 @@
+<main>
+  <section aria-labelledby="titulo">
+    <div class="marca" aria-label="Ágora"><span aria-hidden="true">✳</span> ágora.</div>
+    <h1 id="titulo">Iniciar sesión</h1>
+    <form #form="ngForm" (ngSubmit)="ingresar()">
+      <label
+        >Usuario<input
+          name="usuario"
+          [(ngModel)]="usuario"
+          autocomplete="username"
+          required
+          maxlength="64"
+          autocapitalize="none"
+          spellcheck="false"
+      /></label>
+      <label
+        >Contraseña<input
+          name="clave"
+          type="password"
+          autocomplete="current-password"
+          [(ngModel)]="clave"
+          required
+          maxlength="72"
+      /></label>
+      @if (error) {
+        <p class="alerta error" role="alert">{{ error }}</p>
+      }
+      <button class="btn primario" [disabled]="form.invalid || enviando">
+        {{ enviando ? 'Ingresando…' : 'Ingresar' }}
+      </button>
+    </form>
+  </section>
+</main>
