@@ -11,6 +11,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F5 · U2.S1–S3 | SPA Angular 21 LTS, catálogo y CRM, POS, caja, dashboard y reportes | Disponible |
 | F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Disponible |
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Disponible |
+| F8 · Operación | Respaldo lógico, restauración en otro esquema y conciliación del CRM | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -226,6 +227,10 @@ python -m unittest discover -s e2e -v
 ```
 
 Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `CRM_E2E_CLAVE`. Si Chromium ya está instalado, `CRM_E2E_CHROMIUM` acepta la ruta de su ejecutable. El test de directorio filtra 21 clientes de prueba, cambia de página y da de baja sus registros al terminar. El test de ventas inicia sesión, abre con 100, registra al cliente y verifica que el POS reutilice el catálogo y lo actualice al editar un producto. Cobra 118 con tarjeta y efectivo, comprueba el vuelto de 12, consulta el perfil 360° y los reportes y cierra con 138 y diferencia cero.
+
+## Respaldo y recuperación de Oracle
+
+La Fase 8 permite restaurar el CRM en un esquema limpio y contrastar tickets, caja, stock, puntos y auditoría con el respaldo. [Procedimiento de recuperación](operaciones/recuperacion/README.md)
 
 ## Organización
 
