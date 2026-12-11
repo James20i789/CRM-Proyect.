@@ -1,7 +1,6 @@
 import { Component, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import * as D from '../../core/dto';
-import { Vista } from '../../shared/vista';
 import { Dialogo } from '../../shared/dialogo';
 import { Icono } from '../../shared/icono';
 import { EstadoVista } from '../../shared/estado';
@@ -13,12 +12,13 @@ const textos = {
   combos: ['Combos', 'Combo', 'Recetas de productos con un precio de venta propio.'],
   modificadores: ['Modificadores', 'Modificador', 'Indicaciones disponibles para cada línea de venta.'],
 };
+import { Paginador, VistaPaginada } from '../../shared/paginador';
 @Component({
-  imports: [FormsModule, Dialogo, Icono, EstadoVista],
+  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista],
   templateUrl: './catalogo.html',
   styleUrl: './catalogo.css',
 })
-export class Catalogo extends Vista implements OnChanges {
+export class Catalogo extends VistaPaginada implements OnChanges {
   @Input({ required: true }) tipo: Tipo = 'categorias';
   filas: Fila[] = [];
   categorias: D.CategoriaResponseDTO[] = [];
@@ -38,6 +38,7 @@ export class Catalogo extends Vista implements OnChanges {
     return textos[this.tipo];
   }
   get visibles() {
+    if (this.tipo === 'productos') return this.filas;
     const t = this.texto.trim().toLocaleLowerCase();
     return this.filas.filter(
       (f) =>
@@ -59,6 +60,8 @@ export class Catalogo extends Vista implements OnChanges {
     this.texto = '';
     this.soloBajo = false;
     this.filas = [];
+    this.pagina = 0;
+    this.total = 0;
     this.aviso.set('');
     void this.actualizar();
   }
@@ -67,14 +70,16 @@ export class Catalogo extends Vista implements OnChanges {
     return this.cargar(
       () =>
         Promise.all([
-          this.api[tipo].listar(),
+          tipo === 'productos' ? this.api.productosPagina(this.pagina, this.tamano, this.texto, this.soloBajo)
+            : this.api[tipo].listar(),
           tipo === 'productos' ? this.api.categorias.listar() : Promise.resolve({ items: [] }),
-          tipo === 'combos' ? this.api.productos.listar() : Promise.resolve({ items: [] }),
+          tipo === 'combos' ? this.api.catalogo().then(c => c.productos) : Promise.resolve([]),
         ]),
       ([r, c, p]) => {
         this.filas = r.items;
         this.categorias = c.items;
-        this.productos = p.items;
+        this.productos = p;
+        if ('total' in r && typeof r.total === 'number') this.recibirTotal(r.total);
       },
     );
   }

@@ -6,18 +6,10 @@ import { NegocioConfigResponseDTO } from './dto';
 export class Negocio {
   private api = inject(Api);
   perfil = signal<NegocioConfigResponseDTO | null>(null);
-  private carga?: Promise<NegocioConfigResponseDTO>;
   async cargar() {
-    const actual = this.perfil();
-    if (actual) return actual;
-    this.carga ??= this.api
-      .config()
-      .then((p) => {
-        this.perfil.set(p);
-        return p;
-      })
-      .finally(() => (this.carga = undefined));
-    return this.carga;
+    const perfil = await this.api.config();
+    this.perfil.set(perfil);
+    return perfil;
   }
   moneda(valor: number | null | undefined, moneda?: string) {
     if (valor == null) return '—';

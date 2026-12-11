@@ -1,17 +1,18 @@
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Dialogo } from '../../shared/dialogo';
-import { Vista, mensajeError } from '../../shared/vista';
+import { mensajeError } from '../../shared/vista';
 import { Icono } from '../../shared/icono';
 import { EstadoVista } from '../../shared/estado';
 import * as D from '../../core/dto';
 import { segmentos, Segmento } from '../../core/api';
+import { Paginador, VistaPaginada } from '../../shared/paginador';
 @Component({
-  imports: [FormsModule, Dialogo, Icono, EstadoVista],
+  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista],
   templateUrl: './clientes.html',
   styleUrl: './clientes.css',
 })
-export class Clientes extends Vista implements OnInit {
+export class Clientes extends VistaPaginada implements OnInit {
   segmentos = segmentos;
   segmento: Segmento | '' = '';
   texto = '';
@@ -29,18 +30,8 @@ export class Clientes extends Vista implements OnInit {
   actualizar() {
     const f = { texto: this.texto, segmento: this.segmento || undefined };
     return this.cargar(
-      () =>
-        Promise.all([
-          this.api.clientes.listar(),
-          this.modo ? this.api.alertas({ ...f, tipo: this.modo }) : this.api.segmentacion(f),
-        ]),
-      ([lista, segmentos]) => {
-        const porId = new Map(lista.items.map((c) => [c.id, c]));
-        this.filas = segmentos.items.flatMap((s) => {
-          const c = porId.get(s.clienteId);
-          return c ? [{ ...c, segmento: s.segmento }] : [];
-        });
-      },
+      () => this.api.directorio(this.pagina, this.tamano, { ...f, alerta: this.modo || undefined }),
+      r => { this.filas = r.items; this.recibirTotal(r.total); },
     );
   }
   editar(c?: D.ClienteResponseDTO) {

@@ -1,7 +1,9 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { DestroyRef, inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import * as D from './dto';
+
+import { LecturaTemporal } from './lectura-temporal';
 
 export type Segmento = D.SegmentoClienteResponseDTO['segmento'];
 export type Metodo = D.VentaPagoRequestDTO['metodo'];
@@ -49,6 +51,28 @@ export class Api {
   private readonly base = '/api/v1/';
   private readonly pendientes = new Map<string, string>();
 
+  private readonly configuracion = new LecturaTemporal<D.NegocioConfigResponseDTO>();
+  private readonly articulos = new LecturaTemporal<D.CatalogoActivoResponseDTO>();
+  private readonly cambios = typeof BroadcastChannel === 'function' ? new BroadcastChannel('crm-catalogo') : null;
+  constructor() {
+    this.cambios?.addEventListener('message', () => this.invalidar(false));
+    inject(DestroyRef).onDestroy(() => this.cambios?.close());
+  }
+  private invalidar(notificar = true) {
+    this.configuracion.invalidar();
+    this.articulos.invalidar();
+    if (notificar) this.cambios?.postMessage('actualizar');
+  }
+  catalogo() {
+    return this.articulos.obtener(() => this.leer<D.CatalogoActivoResponseDTO>('catalogo/activo'));
+  }
+  productosPagina(pagina: number, tamano: number, texto: string, soloBajo: boolean) {
+    return this.leer<D.Pagina<D.ProductoResponseDTO>>('productos', { pagina, tamano, texto, soloBajo: String(soloBajo) });
+  }
+  directorio(pagina: number, tamano: number, filtro: FiltroCrm & { alerta?: 'EN_RIESGO' | 'CUMPLEANOS' }) {
+    return this.leer<D.Pagina<D.ClienteDirectorioDTO>>('clientes', { pagina, tamano, ...filtro });
+  }
+  venta(id: number) { return this.leer<D.VentaResponseDTO>('ventas/' + id); }
   private leer<T>(ruta: string, filtro: object = {}): Promise<T> {
     return firstValueFrom(this.http.get<T>(this.base + ruta, { params: params(filtro) }));
   }
@@ -56,10 +80,10 @@ export class Api {
     return {
       listar: () => this.leer<{ items: S[] }>(ruta),
       guardar: (id: number | null, cuerpo: E): Promise<S> =>
-        id === null
+        (id === null
           ? firstValueFrom(this.http.post<S>(this.base + ruta, cuerpo))
-          : firstValueFrom(this.http.put<S>(this.base + ruta + '/' + id, cuerpo)),
-      baja: (id: number) => firstValueFrom(this.http.delete<void>(this.base + ruta + '/' + id)),
+          : firstValueFrom(this.http.put<S>(this.base + ruta + '/' + id, cuerpo))).finally(() => this.invalidar()),
+      baja: (id: number) => firstValueFrom(this.http.delete<void>(this.base + ruta + '/' + id)).finally(() => this.invalidar()),
     };
   }
   readonly categorias = this.recurso<D.CategoriaRequestDTO, D.CategoriaResponseDTO>('categorias');
@@ -71,12 +95,12 @@ export class Api {
   readonly clientes = this.recurso<D.ClienteRequestDTO, D.ClienteResponseDTO>('clientes');
 
   config() {
-    return this.leer<D.NegocioConfigResponseDTO>('configuracion-negocio');
+    return this.configuracion.obtener(() => this.leer<D.NegocioConfigResponseDTO>('configuracion-negocio'));
   }
   guardarConfig(cuerpo: D.NegocioConfigRequestDTO) {
     return firstValueFrom(
       this.http.put<D.NegocioConfigResponseDTO>(this.base + 'configuracion-negocio', cuerpo),
-    );
+    ).finally(() => this.invalidar());
   }
   perfil(id: number) {
     return this.leer<D.Perfil360ResponseDTO>('crm/clientes/' + id + '/perfil-360');
@@ -102,8 +126,8 @@ export class Api {
   stock(f: { categoriaId?: number; texto?: string } = {}) {
     return this.leer<D.StockBajoResponseDTO>('reportes/stock-bajo', f);
   }
-  ventas(f: FiltroVenta & { orden?: 'ID' | 'FECHA' | 'TOTAL'; direccion?: Orden } = {}) {
-    return this.leer<D.ListaVentaResponseDTO>('ventas', f);
+  ventas(f: FiltroVenta & { pagina?: number; tamano?: number; orden?: 'ID' | 'FECHA' | 'TOTAL'; direccion?: Orden } = {}) {
+    return this.leer<D.Pagina<D.VentaResponseDTO>>('ventas', f);
   }
   cajaPos() { return this.leer<{ id: number | null }>('salon/caja'); }
   clientesPos() { return this.leer<{ items: D.ClientePos[] }>('salon/clientes'); }
@@ -152,6 +176,8 @@ export class Api {
       if (e instanceof HttpErrorResponse && e.status >= 400 && e.status < 500)
         this.pendientes.delete(firma);
       throw e;
+    } finally {
+      this.invalidar();
     }
   }
   abrir(c: D.CajaAperturaRequestDTO) {

@@ -334,8 +334,15 @@ values (?,?,?,?,'Línea original',1,10,10)
                                 + "&estado=PAGADO&metodoPago=EFECTIVO&orden=FECHA&direccion=ASC");
         assertThat(lista.path("items").size()).isOne();
         assertThat(lista.at("/items/0")).isEqualTo(leer("ventas/" + t.pedido));
-        assertThat(leer("ventas?" + filtros + "&orden=TOTAL&direccion=ASC").at("/items/0"))
-                .isEqualTo(leer("ventas/" + pendiente));
+        String paginas = "ventas?" + filtros + "&orden=TOTAL&direccion=ASC&tamano=1&pagina=";
+        var primera = leer(paginas + "0");
+        assertThat(primera.path("total").asLong()).isEqualTo(2);
+        assertThat(primera.path("paginas").asInt()).isEqualTo(2);
+        assertThat(primera.at("/items/0")).isEqualTo(leer("ventas/" + pendiente));
+        assertThat(leer(paginas + "1").at("/items/0")).isEqualTo(leer("ventas/" + t.pedido));
+        var fuera = leer(paginas + "2");
+        assertThat(fuera.path("items").isEmpty()).isTrue();
+        assertThat(fuera.path("total").asLong()).isEqualTo(2);
         assertThat(leer("ventas?" + filtros + "&estado=ANULADO").path("items").isEmpty()).isTrue();
         assertThat(leer("ventas?texto=%25").path("items").isEmpty()).isTrue();
         var semana =
@@ -345,6 +352,26 @@ values (?,?,?,?,'Línea original',1,10,10)
                                 + "&estado=PAGADO&metodoPago=EFECTIVO&agrupacion=SEMANA");
         assertThat(semana.at("/periodos/0/periodo").asText()).isEqualTo("2025-06-30");
         numero(semana, "ingreso", "50");
+    }
+
+    @Test
+    void directorioYProductosFiltranAntesDePaginar() throws Exception {
+        long segundo = cliente("Beto");
+        cliente("Carla");
+        var directorio = leer("clientes?texto=" + marca + "&segmento=NUEVO&corte=" + CORTE
+                + "&orden=NOMBRE&direccion=ASC&pagina=1&tamano=1");
+        assertThat(directorio.at("/items/0/id").asLong()).isEqualTo(segundo);
+        assertThat(directorio.path("total").asInt()).isEqualTo(3);
+        long repuesto = producto("reposición", 1, 0, 1, 1);
+        producto("libre", 0, 0, 0, 1);
+        var articulos = leer("productos?texto=" + marca + "&soloBajo=true&pagina=1&tamano=1");
+        assertThat(articulos.at("/items/0/id").asLong()).isEqualTo(repuesto);
+        assertThat(articulos.path("total").asInt()).isEqualTo(2);
+        for (String ruta : List.of("clientes", "productos", "ventas")) {
+            for (String invalido : List.of("pagina=-1", "tamano=0", "tamano=101")) {
+                mvc.perform(get(API + ruta + "?" + invalido)).andExpect(status().isBadRequest());
+            }
+        }
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.jamesrios.crm.entity.pos.*;
 import org.springframework.jdbc.core.namedparam.*;
 import org.springframework.stereotype.Repository;
 
+import com.jamesrios.crm.dto.response.consulta.PaginaResponseDTO;
 import java.math.BigDecimal;
 import java.sql.*;
 import java.time.*;
@@ -21,11 +22,11 @@ public class ListadoVentasRepository {
         this.jdbc = jdbc;
     }
 
-    public ListaVentaResponseDTO listar(ContextoConsulta ctx, VentaFiltroRequestDTO filtro) {
+    public PaginaResponseDTO<VentaResponseDTO> listar(ContextoConsulta ctx, VentaFiltroRequestDTO filtro, PaginaRequestDTO pagina) {
         var args = ctx.parametros();
         String ctes = SqlConsulta.operaciones(filtro, ctx, args);
-        var lineas = detalles(ctes, args);
-        var medios = pagos(ctes, args);
+        long total = jdbc.queryForObject(ctes + "select count(*) from operaciones", args, Long.class);
+        args.addValue("inicio", pagina.inicio()).addValue("tamano", pagina.tamano());
         var orden = filtro.orden() == null ? OrdenVenta.ID : filtro.orden();
         String columna =
                 switch (orden) {
@@ -33,23 +34,21 @@ public class ListadoVentasRepository {
                     case FECHA -> "FECHA";
                     case TOTAL -> "IMPORTE_TOTAL";
                 };
-        String sql =
+        String ordenSql = " order by " + columna + " " + SqlConsulta.direccion(filtro.direccion(), Direccion.DESC)
+                + (orden == OrdenVenta.ID ? "" : ", ID desc");
+        String seleccion =
                 ctes
                         + """
 , cabeceras as (
     select o.*, coalesce(o.BRUTO,(select nvl(sum(d.IMPORTE),0) from PEDIDO_DETALLE d where d.PEDIDO_ID=o.ID)) IMPORTE_BRUTO,
            coalesce(o.DESCUENTO,o.DESCUENTO_MANUAL+o.PUNTOS_CANJE*nvl(o.VALOR_PUNTO,0)) IMPORTE_DESCUENTO
     from operaciones o
-) select c.*, IMPORTE_BRUTO-IMPORTE_DESCUENTO IMPORTE_TOTAL from cabeceras c
+), pagina_ventas as (select c.*, IMPORTE_BRUTO-IMPORTE_DESCUENTO IMPORTE_TOTAL from cabeceras c
 """
-                        + " order by "
-                        + columna
-                        + " "
-                        + SqlConsulta.direccion(filtro.direccion(), Direccion.DESC)
-                        + (orden == OrdenVenta.ID ? "" : ", ID desc");
-        return new ListaVentaResponseDTO(
-                jdbc.query(
-                        sql,
+                        + ordenSql + " offset :inicio rows fetch next :tamano rows only) ";
+        var lineas = detalles(seleccion, args);
+        var medios = pagos(seleccion, args);
+        var filas = jdbc.query(seleccion + "select * from pagina_ventas" + ordenSql,
                         args,
                         (r, i) -> {
                             long id = r.getLong("ID");
@@ -95,7 +94,8 @@ public class ListadoVentasRepository {
                                     r.getString("MOTIVO_ANULACION"),
                                     lineas.getOrDefault(id, List.of()),
                                     pagos);
-                        }));
+                        });
+        return PaginaResponseDTO.de(filas, pagina, total);
     }
 
     private Map<Long, List<VentaPagoResponseDTO>> pagos(String ctes, MapSqlParameterSource args) {
@@ -103,7 +103,7 @@ public class ListadoVentasRepository {
         jdbc.query(
                 ctes
                         + """
-select o.ID PEDIDO_ID,p.ID,p.METODO,p.RECIBIDO,p.APLICADO,p.VUELTO from operaciones o
+select o.ID PEDIDO_ID,p.ID,p.METODO,p.RECIBIDO,p.APLICADO,p.VUELTO from pagina_ventas o
 join VENTA_PAGO p on p.VENTA_ID=o.VENTA_ID order by o.ID,p.ID
 """,
                 args,
@@ -127,12 +127,12 @@ join VENTA_PAGO p on p.VENTA_ID=o.VENTA_ID order by o.ID,p.ID
                         + """
 select o.ID PEDIDO_ID,d.ID,d.PRODUCTO_ID,d.COMBO_ID,d.NOMBRE_ITEM,d.CANTIDAD,d.PRECIO_UNITARIO,d.IMPORTE,d.NOTA,
        m.ID ORDEN_MOD,m.MODIFICADOR_ID,m.NOMBRE MODIFICADOR
-from operaciones o join PEDIDO_DETALLE d on d.PEDIDO_ID=o.ID left join PEDIDO_DET_MOD m on m.DETALLE_ID=d.ID
+from pagina_ventas o join PEDIDO_DETALLE d on d.PEDIDO_ID=o.ID left join PEDIDO_DET_MOD m on m.DETALLE_ID=d.ID
 where o.VENTA_ID is null
 union all
 select o.ID,d.PEDIDO_DETALLE_ID,d.PRODUCTO_ID,d.COMBO_ID,d.NOMBRE_ITEM,d.CANTIDAD,d.PRECIO_UNITARIO,d.IMPORTE,d.NOTA,
        m.ID,m.MODIFICADOR_ID,m.NOMBRE
-from operaciones o join VENTA_DETALLE d on d.VENTA_ID=o.VENTA_ID left join VENTA_DET_MOD m on m.DETALLE_ID=d.ID
+from pagina_ventas o join VENTA_DETALLE d on d.VENTA_ID=o.VENTA_ID left join VENTA_DET_MOD m on m.DETALLE_ID=d.ID
 order by 1,2,10
 """;
         var porPedido = new HashMap<Long, List<VentaDetalleResponseDTO>>();

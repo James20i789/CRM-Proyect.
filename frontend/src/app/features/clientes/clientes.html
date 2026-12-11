@@ -13,21 +13,21 @@
   (reintentar)="actualizar()"
 />
 <section class="panel">
-  <form class="filtros" (ngSubmit)="actualizar()">
+  <form class="filtros" (ngSubmit)="ir(0)">
     <label
       >Buscar cliente<input
         name="texto"
         placeholder="Nombre, teléfono o documento"
         [(ngModel)]="texto" /></label
     ><label
-      >Segmento<select aria-label="Segmento" name="segmento" [(ngModel)]="segmento" (ngModelChange)="actualizar()">
+      >Segmento<select aria-label="Segmento" name="segmento" [(ngModel)]="segmento" (ngModelChange)="ir(0)">
         <option value="">Todos los segmentos</option>
         @for (s of segmentos; track s) {
           <option [value]="s">{{ etiqueta(s) }}</option>
         }
       </select></label
     ><label
-      >Seguimiento<select aria-label="Seguimiento" name="alerta" [(ngModel)]="modo" (ngModelChange)="actualizar()">
+      >Seguimiento<select aria-label="Seguimiento" name="alerta" [(ngModel)]="modo" (ngModelChange)="ir(0)">
         <option value="">Todos los clientes</option>
         <option value="EN_RIESGO">En riesgo</option>
         <option value="CUMPLEANOS">Cumpleaños del mes</option>
@@ -50,7 +50,7 @@
           <tr>
             <td>
               <button class="enlace" (click)="perfil(c.id)">
-                <span class="inicial">{{ c.nombre.charAt(0) }}</span
+                <span class="inicial" aria-hidden="true">{{ c.nombre.charAt(0) }}</span
                 >{{ c.nombre }}
               </button>
             </td>
@@ -78,6 +78,7 @@
       </tbody>
     </table>
   </div>
+<app-paginador [pagina]="pagina" [tamano]="tamano" [total]="total" [ocupado]="cargando()" (cambiar)="ir($event)" />
 </section>
 @if (dialogo) {
   <app-dialogo

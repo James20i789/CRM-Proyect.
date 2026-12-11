@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springdoc.core.annotations.ParameterObject;
+import com.jamesrios.crm.service.CacheConsultas;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,7 +20,10 @@ import org.springframework.web.bind.annotation.*;
 public class ReportesController {
     private final ConsultaEmpresarialService servicio;
 
-    public ReportesController(ConsultaEmpresarialService servicio) {
+    private final CacheConsultas cache;
+
+    public ReportesController(ConsultaEmpresarialService servicio, CacheConsultas cache) {
+        this.cache = cache;
         this.servicio = servicio;
     }
 
@@ -32,7 +36,9 @@ public class ReportesController {
     public ResumenVentasResponseDTO resumen(
             @Valid @ParameterObject @ModelAttribute ReporteFiltroRequestDTO filtro,
             @RequestParam(defaultValue = "DIA") Agrupacion agrupacion) {
-        return servicio.resumen(filtro, agrupacion);
+        if (filtro.segmento() != null && filtro.corteSegmento() == null) return servicio.resumen(filtro, agrupacion);
+        return cache.obtener("resumen", java.util.List.of(filtro, agrupacion), ResumenVentasResponseDTO.class,
+                () -> servicio.resumen(filtro, agrupacion));
     }
 
     @GetMapping("/top-productos")

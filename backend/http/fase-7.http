@@ -1,0 +1,27 @@
+@base = http://localhost:8080
+@api = {{base}}/api/v1
+@token = {{$processEnv CRM_TOKEN}}
+
+### Directorio CRM filtrado (ADMIN o CAJERO)
+GET {{api}}/clientes?segmento=NUEVO&pagina=0&tamano=20
+Authorization: Bearer {{token}}
+
+### Productos en reposición
+GET {{api}}/productos?soloBajo=true&pagina=0&tamano=20
+Authorization: Bearer {{token}}
+
+### Segunda página de tickets cobrados
+GET {{api}}/ventas?estado=PAGADO&orden=FECHA&direccion=DESC&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Catálogo operativo
+GET {{api}}/catalogo/activo
+Authorization: Bearer {{token}}
+
+### Contadores de caché (ADMIN)
+GET {{base}}/actuator/metrics/crm.cache.consultas
+Authorization: Bearer {{token}}
+
+### Tiempos de respuesta por ruta (ADMIN)
+GET {{base}}/actuator/metrics/http.server.requests
+Authorization: Bearer {{token}}

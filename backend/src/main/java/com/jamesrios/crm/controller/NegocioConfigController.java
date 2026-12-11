@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import com.jamesrios.crm.service.CacheConsultas;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -22,7 +23,10 @@ import org.springframework.web.bind.annotation.*;
 public class NegocioConfigController {
     private final NegocioConfigService configuracion;
 
-    public NegocioConfigController(NegocioConfigService configuracion) {
+    private final CacheConsultas cache;
+
+    public NegocioConfigController(NegocioConfigService configuracion, CacheConsultas cache) {
+        this.cache = cache;
         this.configuracion = configuracion;
     }
 
@@ -30,7 +34,7 @@ public class NegocioConfigController {
     @Operation(summary = "Consultar la configuración vigente")
     @ApiResponse(responseCode = "200", description = "Configuración vigente", useReturnTypeSchema = true)
     public NegocioConfigResponseDTO consultar() {
-        return configuracion.consultar();
+        return cache.obtener("configuracion", "", NegocioConfigResponseDTO.class, configuracion::consultar);
     }
 
     @PutMapping

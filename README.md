@@ -10,13 +10,13 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F4 · U1.S5–S6 | Perfil 360°, segmentación, reportes y CORS | Disponible |
 | F5 · U2.S1–S3 | SPA Angular 21 LTS, catálogo y CRM, POS, caja, dashboard y reportes | Disponible |
 | F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Disponible |
-| F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Planificado |
+| F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
 ## Ejecutar el backend
 
-Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El esquema de aplicación requiere `CREATE SESSION`, `CREATE TABLE`, `CREATE SEQUENCE` para las columnas de identidad y cuota en su tablespace. El backend usa Spring Boot 3.5.16, Spring Web MVC, Hibernate/JPA, Bean Validation, Oracle JDBC 21.24.0.0 y SpringDoc 2.10.1. La rama Spring Boot 3.5 terminó su soporte abierto con la versión seleccionada. [Anuncio de Spring](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/)
+Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El esquema de aplicación requiere `CREATE SESSION`, `CREATE TABLE`, `CREATE SEQUENCE` para las columnas de identidad, `CREATE TRIGGER` para la auditoría y cuota en su tablespace. El backend usa Spring Boot 3.5.16, Spring Web MVC, Hibernate/JPA, Bean Validation, Oracle JDBC 21.24.0.0 y SpringDoc 2.10.1. La rama Spring Boot 3.5 terminó su soporte abierto con la versión seleccionada. [Anuncio de Spring](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/)
 
 1. En Oracle SQL Developer, conecta al **esquema de la aplicación en la PDB** y ejecuta con **F5** `database/oracle/01_schema.sql` una vez en un esquema nuevo. Oracle confirma cada DDL. Si falla una sentencia, revisa el error y el estado de los objetos antes de continuar.
 2. Ejecuta con **F5** `database/oracle/02_seed.sql`. La semilla de ejemplo crea un comercio con moneda PEN, tasa cero, zona America/Lima y funciones desactivadas. Reejecutarla conserva la configuración vigente.
@@ -24,8 +24,9 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 4. Ejecuta con **F5** `database/oracle/fase-3/01_caja_ventas.sql` una vez. Omite este paso si ya aplicaste la Fase 3.
 5. Ejecuta con **F5** `database/oracle/fase-4/01_consultas.sql` una vez para añadir los umbrales RFM y el índice de fecha de cobro a la instalación de Fase 3.
 6. Ejecuta con **F5** `database/oracle/fase-6/01_seguridad.sql` una vez. Este script crea las tablas de identidad y los cuatro roles. Para habilitar cuentas de prueba, sigue las instrucciones de acceso de esta página.
-7. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
-8. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
+7. Ejecuta con **F5** `database/oracle/fase-7/01_auditoria_cache.sql` una vez. Detén las escrituras durante la migración. En una base existente, realiza una copia de seguridad antes del DDL y verifica que todos los triggers queden válidos.
+8. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
+9. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
 
 | Variable | Uso |
 |---|---|
@@ -35,6 +36,9 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 | `SPRING_PROFILES_ACTIVE` | `dev` por defecto. Permite iniciar la API con la instancia apagada. `prod` exige la conexión y valida el esquema al arrancar. |
 | `JWT_SECRET_BASE64` | Clave aleatoria Base64 de al menos 32 bytes, compartida por las instancias de la API. Genera una con `openssl rand -base64 32` e inyéctala desde tu gestor de secretos. |
 | `JWT_TTL_MINUTES` | Duración del token en minutos. Predeterminado 30, rango 1–1440. |
+| `REDIS_HOST`, `REDIS_PORT` | Dirección de Redis accesible desde el backend. Valores locales por defecto: `localhost` y `6379`. |
+| `REDIS_USER`, `REDIS_PASSWORD`, `REDIS_TLS` | Usuario ACL, secreto y TLS según el servicio. El entorno local permite Redis sin autenticación en loopback. |
+| `CRM_TEST_REDIS` | Con `true` y `CRM_TEST_ORACLE=true`, verifica los aciertos, la invalidación al confirmar y la conservación de la caché al revertir. |
 | `SERVER_PORT` | Puerto HTTP opcional |
 | `CRM_TEST_ORACLE` | Usa `true` para incluir las pruebas que necesitan un esquema Oracle de pruebas inicializado |
 
@@ -50,7 +54,7 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 
 ### CRM y catálogo
 
-Todas las colecciones admiten `GET` y `POST`. Cada registro admite `GET`, `PUT` y `DELETE` por ID. El alta devuelve `201` con `Location`. El listado usa el formato `{"items":[...]}` y ordena por ID ascendente.
+Todas las colecciones admiten `GET` y `POST`. Cada registro admite `GET`, `PUT` y `DELETE` por ID. El alta devuelve `201` con `Location`. Categorías, combos y modificadores devuelven `items` por ID ascendente. Clientes y productos usan el contrato paginado descrito más abajo.
 
 | Colección | Datos y reglas |
 |---|---|
@@ -92,7 +96,7 @@ El ejemplo HTTP recorre apertura, movimiento manual, venta mixta, pedido diferid
 
 ### Consultas empresariales
 
-Las fechas usan el calendario de la zona del negocio. En ventas y reportes, `desde` incluye el día indicado y `hasta` lo excluye. Para consultar junio completo usa `desde=2026-06-01&hasta=2026-07-01`. El filtro toma la fecha de cobro, o la apertura del pedido si sigue sin comprobante. Los resultados se entregan completos.
+Las fechas usan el calendario de la zona del negocio. En ventas y reportes, `desde` incluye el día indicado y `hasta` lo excluye. Para consultar junio completo usa `desde=2026-06-01&hasta=2026-07-01`. El filtro toma la fecha de cobro, o la apertura del pedido si sigue sin comprobante. Los reportes agregan la selección completa. El listado de ventas se entrega por páginas.
 
 | GET bajo `/api/v1` | Lectura |
 |---|---|
@@ -179,6 +183,49 @@ En un esquema de pruebas, usa cuatro sesiones de navegador independientes o cier
 Desde `backend/`, ejecuta `mvn clean verify` para comprobar Swagger, OpenAPI, parámetros inválidos y respuestas de la API con Oracle indisponible.
 
 Para el gate completo, usa un esquema de pruebas, aplica el esquema, las migraciones y la semilla del negocio en el orden anterior y establece `ORACLE_URL`, `ORACLE_USER` y `ORACLE_PASSWORD`. Ejecuta `CRM_TEST_ORACLE=true mvn clean verify`. El perfil `prod` valida los mapeos contra Oracle. `MaestrosOracleTest` usa peticiones independientes para comprobar los cinco CRUD, CLOB, unicidad, referencias, bajas, sustitución y rollback de recetas, y concurrencia. Retira sus propias filas al terminar. `SeguridadOracleTest` crea sus propias cuentas temporales y comprueba autenticación, permisos, caducidad, integridad de la firma y cambios de rol o estado. `PosOracleTest` necesita una caja inicialmente cerrada y un esquema de pruebas dedicado. Verifica el estado persistido tras commit o rollback, las reposiciones, el libro de caja, la fidelización y los reintentos concurrentes. `ConsultasOracleTest` verifica las agregaciones contra comprobantes con fechas controladas, anulaciones posteriores, cobros mixtos y cambios de receta. Sus transacciones de prueba se revierten al terminar.
+
+## Producción y operación
+
+1. Prepara Oracle en la PDB indicada y aplica los scripts anteriores. Desde SQL Developer, comprueba que los 25 triggers de auditoría estén válidos con `SELECT STATUS, COUNT(*) FROM USER_OBJECTS WHERE OBJECT_TYPE='TRIGGER' AND SUBSTR(OBJECT_NAME,1,3)='AU_' GROUP BY STATUS`.
+2. Inicia Redis. Para desarrollo en la misma máquina puedes ejecutar `redis-server --bind 127.0.0.1 --port 6379` y verificar `redis-cli ping` (`PONG`). En producción usa un servicio Redis privado y entrega al backend la dirección y las credenciales de ese servicio.
+3. Desde `backend/`, construye el JAR con `mvn clean verify`. Con las variables de Oracle, Redis y JWT disponibles, ejecuta `SPRING_PROFILES_ACTIVE=prod java -jar target/crm-0.1.0.jar`.
+4. Desde `frontend/`, ejecuta `npm ci` y `npm run build -- --configuration production`. Publica el contenido de `dist/crm/browser/` detrás de HTTPS. Sirve los archivos existentes directamente, reenvía `/api/` al backend y entrega `index.html` para rutas de navegación como `/clientes`. Los archivos con hash admiten caché larga. El navegador debe revalidar `index.html` en cada despliegue.
+5. Inicia sesión como administrador y comprueba `GET /api/v1/health` con el token. Abre un reporte desde la SPA. Un administrador puede consultar `GET /actuator/metrics/http.server.requests` y `GET /actuator/metrics/crm.cache.consultas` directamente en el backend con su token JWT. La segunda métrica aparece tras la primera consulta cacheable.
+
+### Paginación y caché
+
+`GET /api/v1/ventas`, `/api/v1/clientes` y `/api/v1/productos` aceptan `pagina` desde 0 y `tamano` de 1 a 100 (20 por defecto). Devuelven `items`, `pagina`, `tamano`, `total` y `paginas`. Una página más allá del último registro conserva los totales y devuelve una colección vacía. Oracle aplica los filtros antes de paginar. Cada venta incluye todos sus detalles y medios de pago. Clientes admite `texto`, `segmento`, `corte` y `alerta`. En productos se combinan `texto` y `soloBajo=true`. [Colección HTTP de Fase 7](backend/http/fase-7.http)
+
+Las rutas Angular descargan cada pantalla al navegar. La SPA reutiliza las lecturas de configuración y del catálogo activo por hasta 30 segundos. Las escrituras invalidan ambas lecturas y avisan a las otras pestañas del mismo origen. Los permisos se verifican en el backend.
+
+Redis conserva la configuración, el catálogo operativo y el resumen comercial por filtro durante 60 segundos. Cada lectura usa una revisión confirmada en Oracle. Las escrituras en las tablas de negocio cambian esa revisión en la misma transacción, incluidas las de SQL Developer. Un rollback conserva la revisión anterior. Si Redis no responde, la consulta lee Oracle y registra la degradación en el log y en la métrica de caché.
+
+### Auditoría y conciliación
+
+Las tablas de negocio conservan `CREADO_POR`, `FECHA_CREACION`, `ACTUALIZADO_POR` y `FECHA_ACTUALIZACION`, con horas UTC. Las operaciones de la API toman el usuario autenticado. Las escrituras directas usan el usuario de Oracle. La migración recupera las fechas documentadas de apertura, cobro, movimiento, cierre y anulación cuando corresponden. Los datos históricos sin evidencia conservan `NULL`.
+
+`BITACORA_EVENTO` conserva el motivo de cada anulación y los tres importes de cada cierre posterior a la migración. Los eventos se confirman junto con la operación. Para cotejarlos con la respuesta HTTP, busca su `TRAZA` en los logs de la API.
+
+```sql
+SELECT EVENTO, REGISTRO_ID, ACTOR, FECHA, TRAZA, MOTIVO, ESPERADO, CONTADO, DIFERENCIA
+FROM BITACORA_EVENTO
+ORDER BY FECHA DESC, ID DESC;
+```
+
+### Prueba E2E del despliegue
+
+Usa una instalación de pruebas dedicada con caja cerrada, moneda PEN y una cuenta ADMIN. El recorrido crea una categoría, un producto, un cliente y un ticket que quedan como evidencia. Ejecuta la suite backend antes del E2E. Sus esquemas y cuentas deben ser exclusivos de pruebas.
+
+```sh
+# Desde backend/, con Oracle y Redis accesibles
+CRM_TEST_ORACLE=true CRM_TEST_REDIS=true mvn clean verify
+# Desde frontend/, en un entorno virtual de Python
+python -m pip install -r e2e/requirements.txt
+python -m playwright install chromium
+python -m unittest discover -s e2e -v
+```
+
+Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `CRM_E2E_CLAVE`. Si Chromium ya está instalado, `CRM_E2E_CHROMIUM` acepta la ruta de su ejecutable. El test de directorio filtra 21 clientes de prueba, cambia de página y da de baja sus registros al terminar. El test de ventas inicia sesión, abre con 100, registra al cliente y verifica que el POS reutilice el catálogo y lo actualice al editar un producto. Cobra 118 con tarjeta y efectivo, comprueba el vuelto de 12, consulta el perfil 360° y los reportes y cierra con 138 y diferencia cero.
 
 ## Organización
 

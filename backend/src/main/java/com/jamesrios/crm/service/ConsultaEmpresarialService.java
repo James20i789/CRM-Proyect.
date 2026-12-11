@@ -3,7 +3,7 @@ package com.jamesrios.crm.service;
 import com.jamesrios.crm.dto.request.consulta.*;
 import com.jamesrios.crm.dto.request.consulta.OpcionesConsulta.*;
 import com.jamesrios.crm.dto.response.consulta.*;
-import com.jamesrios.crm.dto.response.pos.ListaVentaResponseDTO;
+import com.jamesrios.crm.dto.response.pos.VentaResponseDTO;
 import com.jamesrios.crm.repository.consulta.*;
 
 import org.springframework.stereotype.Service;
@@ -32,6 +32,10 @@ public class ConsultaEmpresarialService {
 
     public Perfil360ResponseDTO perfil(long id, LocalDate corte) {
         return crm.perfil(configuracion.obtener(corte), id);
+    }
+
+    public PaginaResponseDTO<ClienteDirectorioDTO> directorio(CrmFiltroRequestDTO f, Alerta alerta, PaginaRequestDTO pagina) {
+        return crm.directorio(configuracion.obtener(f.corte()), f, alerta, pagina);
     }
 
     public SegmentacionResponseDTO segmentos(CrmFiltroRequestDTO f) {
@@ -63,7 +67,7 @@ public class ConsultaEmpresarialService {
         return reportes.stock(f);
     }
 
-    public ListaVentaResponseDTO ventas(VentaFiltroRequestDTO f) {
-        return ventas.listar(configuracion.obtener(f.corteSegmento()), f);
+    public PaginaResponseDTO<VentaResponseDTO> ventas(VentaFiltroRequestDTO f, PaginaRequestDTO pagina) {
+        return ventas.listar(configuracion.obtener(f.corteSegmento()), f, pagina);
     }
 }

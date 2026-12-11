@@ -27,6 +27,22 @@ public class CrmConsultaRepository {
         return fecha == null ? null : fecha.toInstant(ZoneOffset.UTC);
     }
 
+    public PaginaResponseDTO<ClienteDirectorioDTO> directorio(ContextoConsulta ctx, CrmFiltroRequestDTO filtro,
+            Alerta alerta, com.jamesrios.crm.dto.request.consulta.PaginaRequestDTO pagina) {
+        var args = ctx.parametros().addValue("mes", ctx.corte().getMonthValue())
+                .addValue("inicio", pagina.inicio()).addValue("tamano", pagina.tamano());
+        String condiciones = SqlConsulta.filtroCrm(filtro, args);
+        if (alerta == Alerta.EN_RIESGO) condiciones += " and r.SEGMENTO='EN_RIESGO'";
+        if (alerta == Alerta.CUMPLEANOS) condiciones += " and extract(month from r.CUMPLEANOS)=:mes";
+        long total = jdbc.queryForObject(BASE + "select count(*) from rfm r" + condiciones, args, Long.class);
+        var filas = jdbc.query(BASE + "select r.*, c.DIRECCION,c.PREFERENCIAS from rfm r join CLIENTE c on c.ID=r.ID"
+                + condiciones + SqlConsulta.ordenCrm(filtro) + " offset :inicio rows fetch next :tamano rows only", args,
+                (r, i) -> new ClienteDirectorioDTO(r.getLong("ID"), r.getString("NOMBRE"), r.getString("TELEFONO"),
+                    r.getString("DOCUMENTO"), r.getObject("CUMPLEANOS", LocalDate.class), r.getString("DIRECCION"),
+                    r.getString("PREFERENCIAS"), true, Segmento.valueOf(r.getString("SEGMENTO"))));
+        return PaginaResponseDTO.de(filas, pagina, total);
+    }
+
     public SegmentacionResponseDTO segmentos(ContextoConsulta ctx, CrmFiltroRequestDTO f) {
         var args = ctx.parametros();
         var filas =

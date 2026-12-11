@@ -79,7 +79,7 @@
   </div>
 } @else {
   <section class="panel">
-    <form class="filtros" (ngSubmit)="actualizar()">
+    <form class="filtros" (ngSubmit)="ir(0)">
       <label>Buscar ticket o cliente<input name="texto" [(ngModel)]="texto" /></label
       ><label
         >Canal<select aria-label="Canal" name="canal" [(ngModel)]="canal">
@@ -138,6 +138,7 @@
         </tbody>
       </table>
     </div>
+<app-paginador [pagina]="pagina" [tamano]="tamano" [total]="total" [ocupado]="cargando()" (cambiar)="ir($event)" />
   </section>
 }
 @if (venta; as v) {

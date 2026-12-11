@@ -167,9 +167,11 @@ class SeguridadOracleTest extends ClaveJwtPrueba {
             mvc.perform(get(API + "cajas").header("Authorization", token))
                     .andExpect(status().isOk());
             if (rol == Codigo.ADMIN) {
+                mvc.perform(get("/actuator/metrics").header("Authorization", token)).andExpect(status().isOk());
                 mvc.perform(get(API + "reportes/resumen-ventas").header("Authorization", token))
                         .andExpect(status().isOk());
             } else {
+                denegado(get("/actuator/metrics"), token);
                 denegado(get(API + "reportes/resumen-ventas"), token);
                 denegado(put(API + "configuracion-negocio"), token);
                 denegado(post(API + "productos"), token);
@@ -181,7 +183,7 @@ class SeguridadOracleTest extends ClaveJwtPrueba {
     void meseroPuedeTomarPedidosYConsultarEntregasSinCobrar() throws Exception {
         String token = bearer(Codigo.MESERO_VENDEDOR);
         for (String ruta :
-                List.of("salon/caja", "salon/clientes", "salon/entregas", "productos", "mesas")) {
+                List.of("salon/caja", "salon/clientes", "salon/entregas", "catalogo/activo", "productos", "mesas")) {
             mvc.perform(get(API + ruta).header("Authorization", token)).andExpect(status().isOk());
         }
         for (String ruta : List.of("cajas", "ventas", "clientes", "reportes/metodos-pago"))
@@ -206,7 +208,7 @@ class SeguridadOracleTest extends ClaveJwtPrueba {
         mvc.perform(get(API + "cocina/comandas").header("Authorization", token))
                 .andExpect(status().isOk());
         for (String ruta :
-                List.of("ventas", "clientes", "comandas", "cajas/abierta", "salon/entregas"))
+                List.of("ventas", "clientes", "catalogo/activo", "comandas", "cajas/abierta", "salon/entregas"))
             denegado(get(API + ruta), token);
         denegado(patch(API + "salon/pedidos/1/entrega"), token);
         denegado(

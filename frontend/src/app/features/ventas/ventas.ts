@@ -1,7 +1,6 @@
 import { Component, inject, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Vista } from '../../shared/vista';
 import { EstadoVista } from '../../shared/estado';
 import { Dialogo } from '../../shared/dialogo';
 import { Pago } from '../../shared/pago';
@@ -9,11 +8,12 @@ import { Icono } from '../../shared/icono';
 import * as D from '../../core/dto';
 import { Canal, Estado, Metodo, metodos } from '../../core/api';
 import { AuthService } from '../../core/auth';
+import { Paginador, VistaPaginada } from '../../shared/paginador';
 @Component({
-  imports: [FormsModule, RouterLink, EstadoVista, Dialogo, Pago, Icono],
+  imports: [Paginador, FormsModule, RouterLink, EstadoVista, Dialogo, Pago, Icono],
   templateUrl: './ventas.html',
 })
-export class Ventas extends Vista implements OnChanges {
+export class Ventas extends VistaPaginada implements OnChanges {
   @Input() vista: 'ventas' | 'mesas' | 'comandas' = 'ventas';
   auth = inject(AuthService);
   lista: D.VentaResponseDTO[] = [];
@@ -32,6 +32,7 @@ export class Ventas extends Vista implements OnChanges {
   habilitado = true;
   ngOnChanges() {
     this.modal = '';
+    this.pagina = 0;
     this.aviso.set('');
     void this.actualizar();
   }
@@ -41,31 +42,23 @@ export class Ventas extends Vista implements OnChanges {
         const cfg = await this.negocio.cargar();
         this.habilitado =
           (this.vista !== 'mesas' || cfg.usaMesas) && (this.vista !== 'comandas' || cfg.usaComanda);
-        if (!this.habilitado) return { ventas: [], mesas: [], comandas: [], caja: null };
+        if (!this.habilitado) return { ventas: [], mesas: [], comandas: [], caja: null, total: 0 };
         const [v, m, c, abierta] = await Promise.all([
-          this.vista === 'mesas' || !this.auth.permite('ventas')
-            ? Promise.resolve({ items: [] })
-            : this.api.ventas(
-                this.vista === 'ventas'
-                  ? {
-                      texto: this.texto,
-                      canal: this.canal || undefined,
-                      estado: this.estado || undefined,
-                      metodoPago: this.metodo || undefined,
-                    }
-                  : {},
-              ),
+          this.vista === 'ventas' ? this.api.ventas({ pagina: this.pagina, tamano: this.tamano,
+            texto: this.texto, canal: this.canal || undefined, estado: this.estado || undefined, metodoPago: this.metodo || undefined })
+            : Promise.resolve({ items: [], total: 0 }),
           this.vista === 'mesas' ? this.api.mesas() : Promise.resolve({ items: [] }),
           this.vista !== 'mesas' ? this.api.cocina() : Promise.resolve({ items: [] }),
           this.auth.permite('caja') ? this.api.cajaAbierta() : Promise.resolve(null),
         ]);
-        return { ventas: v.items, mesas: m.items, comandas: c.items, caja: abierta?.id ?? null };
+        return { ventas: v.items, total: v.total, mesas: m.items, comandas: c.items, caja: abierta?.id ?? null };
       },
       (r) => {
         this.lista = r.ventas;
         this.mesas = r.mesas;
         this.comandas = r.comandas;
         this.caja = r.caja;
+        if (this.vista === 'ventas') this.recibirTotal(r.total);
       },
     );
   }
@@ -82,8 +75,7 @@ export class Ventas extends Vista implements OnChanges {
     });
   }
   verPedido(id: number) {
-    const v = this.lista.find((p) => p.id === id);
-    if (v) this.ver(v);
+    return this.cargar(() => this.api.venta(id), v => this.ver(v));
   }
   siguientes(v: D.VentaResponseDTO): D.VentaEstadoRequestDTO['estado'][] {
     switch (v.estadoServicio) {

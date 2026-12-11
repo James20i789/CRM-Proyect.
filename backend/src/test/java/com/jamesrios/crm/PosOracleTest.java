@@ -68,6 +68,8 @@ class PosOracleTest extends ClaveJwtPrueba {
         if (caja != 0) {
             String ventas = "select ID from VENTA where CAJA_ID=?";
             String pedidos = "select ID from PEDIDO where CAJA_ID=?";
+            db.update("delete from BITACORA_EVENTO where EVENTO='CIERRE_CAJA' and REGISTRO_ID=?", caja);
+            db.update("delete from BITACORA_EVENTO where EVENTO='ANULACION' and REGISTRO_ID in (" + pedidos + ")", caja);
             for (String grupo : List.of("VENTA", "PEDIDO")) {
                 String sub = grupo.equals("VENTA") ? ventas : pedidos;
                 String lineas =
@@ -167,6 +169,15 @@ class PosOracleTest extends ClaveJwtPrueba {
         var arqueo = cerrar(103, 200);
         dinero(arqueo, "esperado", "105");
         dinero(arqueo, "diferencia", "-2");
+        String evento = "select count(*) from BITACORA_EVENTO where EVENTO=? and REGISTRO_ID=?";
+        assertThat(numero(evento, "ANULACION", id)).isOne();
+        var registro = db.queryForMap("select ACTOR, TRAZA, MOTIVO from BITACORA_EVENTO where EVENTO='ANULACION' and REGISTRO_ID=?", id);
+        assertThat(registro).containsEntry("ACTOR", "operador-prueba").containsEntry("MOTIVO", "Solicitud de prueba");
+        assertThat(registro.get("TRAZA")).isNotNull();
+        assertThat(numero(evento + " and ACTOR=? and ESPERADO=105 and CONTADO=103 and DIFERENCIA=-2",
+                "CIERRE_CAJA", caja, "operador-prueba")).isOne();
+        assertThat(numero("select count(*) from CAJA where ID=? and CREADO_POR=? and ACTUALIZADO_POR=?"
+                + " and FECHA_ACTUALIZACION>=FECHA_CREACION", caja, "operador-prueba", "operador-prueba")).isOne();
     }
 
     @Test
@@ -361,6 +372,7 @@ class PosOracleTest extends ClaveJwtPrueba {
         assertThat(conteos()).isEqualTo(antes);
         assertThat(stock(primero)).isEqualByComparingTo("3");
         assertThat(leer("ventas/" + id).path("estadoCobro").asText()).isEqualTo("PAGADO");
+        assertThat(numero("select count(*) from BITACORA_EVENTO where EVENTO='ANULACION' and REGISTRO_ID=?", id)).isZero();
         assertThat(metrica("TOTAL_GASTADO")).isEqualByComparingTo("50");
         dinero(leer("cajas/abierta"), "esperado", "150");
     }

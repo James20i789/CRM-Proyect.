@@ -1,5 +1,7 @@
 package com.jamesrios.crm.service;
 
+import com.jamesrios.crm.dto.request.consulta.*;
+import com.jamesrios.crm.dto.response.consulta.*;
 import com.jamesrios.crm.dto.request.ProductoRequestDTO;
 import com.jamesrios.crm.dto.response.ListaProductoResponseDTO;
 import com.jamesrios.crm.dto.response.ProductoResponseDTO;
@@ -34,6 +36,12 @@ public class ProductoService {
     public ListaProductoResponseDTO listar() {
         return new ListaProductoResponseDTO(registros.findByActivoTrueOrderByIdAsc().stream()
                 .map(mapper::respuesta).toList());
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+    public PaginaResponseDTO<ProductoResponseDTO> pagina(PaginaRequestDTO p, String texto, boolean bajo) {
+        var datos = registros.pagina(texto == null ? null : texto.strip(), bajo, p.pageable());
+        return PaginaResponseDTO.de(datos.stream().map(mapper::respuesta).toList(), p, datos.getTotalElements());
     }
 
     public ProductoResponseDTO consultar(long id) {

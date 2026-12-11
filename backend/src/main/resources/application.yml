@@ -3,6 +3,18 @@ spring:
     name: crm-ventas
   profiles:
     default: dev
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USER:}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_TLS:false}
+      connect-timeout: 750ms
+      timeout: 750ms
+      repositories:
+        enabled: false
   datasource:
     url: ${ORACLE_URL}
     username: ${ORACLE_USER}
@@ -39,3 +51,9 @@ logging:
   structured:
     format:
       console: ecs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics

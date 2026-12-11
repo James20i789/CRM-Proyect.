@@ -59,6 +59,7 @@ public class SeguridadConfig {
                                         .hasAnyRole("ADMIN", "CAJERO", "COCINA")
                                         .requestMatchers(
                                                 HttpMethod.GET,
+                                                API + "catalogo/activo",
                                                 API + "mesas",
                                                 API + "salon/**",
                                                 API + "productos",
@@ -85,6 +86,8 @@ public class SeguridadConfig {
                                                 API + "crm/clientes/*/perfil-360")
                                         .hasAnyRole(CAJA)
                                         .requestMatchers(API + "**")
+                                        .hasRole("ADMIN")
+                                        .requestMatchers(HttpMethod.GET, "/actuator", "/actuator/health", "/actuator/metrics", "/actuator/metrics/**")
                                         .hasRole("ADMIN")
                                         .anyRequest()
                                         .denyAll())

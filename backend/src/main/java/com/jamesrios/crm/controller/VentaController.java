@@ -1,7 +1,9 @@
 package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.request.pos.*;
-import com.jamesrios.crm.dto.request.consulta.VentaFiltroRequestDTO;
+import com.jamesrios.crm.dto.request.consulta.*;
+import com.jamesrios.crm.dto.response.consulta.*;
+
 import com.jamesrios.crm.service.ConsultaEmpresarialService;
 import org.springdoc.core.annotations.ParameterObject;
 import com.jamesrios.crm.dto.response.pos.*;
@@ -33,8 +35,9 @@ public class VentaController {
     }
 
     @GetMapping
-    public ListaVentaResponseDTO listar(@Valid @ParameterObject @ModelAttribute VentaFiltroRequestDTO filtro) {
-        return consultas.ventas(filtro);
+    public PaginaResponseDTO<VentaResponseDTO> listar(@Valid @ParameterObject @ModelAttribute VentaFiltroRequestDTO filtro,
+            @Valid @ParameterObject @ModelAttribute PaginaRequestDTO pagina) {
+        return consultas.ventas(filtro, pagina);
     }
 
     @GetMapping("/{id}")

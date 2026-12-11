@@ -60,17 +60,15 @@ export class Pos extends Vista implements OnInit {
       async () => {
         const cfg = await this.negocio.cargar();
         return Promise.all([
-          this.api.productos.listar(),
-          this.api.combos.listar(),
+          this.api.catalogo(),
           this.api.clientesPos(),
           this.api.cajaPos(),
-          this.api.modificadores.listar(),
           cfg.usaMesas ? this.api.mesas() : Promise.resolve({ items: [] }),
         ]);
       },
-      ([p, c, cl, caja, m, mesas]) => {
+      ([catalogo, cl, caja, mesas]) => {
         this.catalogo = [
-          ...p.items.map(
+          ...catalogo.productos.map(
             (a): Articulo => ({
               id: a.id,
               tipo: 'producto',
@@ -80,7 +78,7 @@ export class Pos extends Vista implements OnInit {
               disponible: a.controlaStock ? a.stockActual : null,
             }),
           ),
-          ...c.items.map(
+          ...catalogo.combos.map(
             (a): Articulo => ({
               id: a.id,
               tipo: 'combo',
@@ -93,7 +91,7 @@ export class Pos extends Vista implements OnInit {
         ];
         this.clientes = cl.items;
         this.caja = caja.id;
-        this.mods = m.items;
+        this.mods = catalogo.modificadores;
         this.mesas = mesas.items;
         this.listo = true;
       },

@@ -2,7 +2,9 @@ package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.request.ProductoRequestDTO;
 import com.jamesrios.crm.dto.response.ProductoResponseDTO;
-import com.jamesrios.crm.dto.response.ListaProductoResponseDTO;
+import com.jamesrios.crm.dto.request.consulta.*;
+import com.jamesrios.crm.dto.response.consulta.*;
+import org.springdoc.core.annotations.ParameterObject;
 import com.jamesrios.crm.service.ProductoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,8 +27,10 @@ public class ProductoController {
 
     @GetMapping
     @Operation(summary = "Listar registros activos de productos")
-    public ListaProductoResponseDTO listar() {
-        return servicio.listar();
+    public PaginaResponseDTO<ProductoResponseDTO> listar(@Valid @ParameterObject @ModelAttribute PaginaRequestDTO pagina,
+            @RequestParam(required = false) @jakarta.validation.constraints.Size(max = 120) String texto,
+            @RequestParam(defaultValue = "false") boolean soloBajo) {
+        return servicio.pagina(pagina, texto, soloBajo);
     }
 
     @GetMapping("/{id}")

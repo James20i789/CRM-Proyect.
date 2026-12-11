@@ -2,7 +2,10 @@ package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.request.ClienteRequestDTO;
 import com.jamesrios.crm.dto.response.ClienteResponseDTO;
-import com.jamesrios.crm.dto.response.ListaClienteResponseDTO;
+import com.jamesrios.crm.dto.request.consulta.*;
+import com.jamesrios.crm.dto.response.consulta.*;
+import com.jamesrios.crm.service.ConsultaEmpresarialService;
+import org.springdoc.core.annotations.ParameterObject;
 import com.jamesrios.crm.service.ClienteService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,14 +22,19 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 public class ClienteController {
     private final ClienteService servicio;
 
-    public ClienteController(ClienteService servicio) {
+    private final ConsultaEmpresarialService consultas;
+
+    public ClienteController(ClienteService servicio, ConsultaEmpresarialService consultas) {
+        this.consultas = consultas;
         this.servicio = servicio;
     }
 
     @GetMapping
     @Operation(summary = "Listar registros activos de clientes")
-    public ListaClienteResponseDTO listar() {
-        return servicio.listar();
+    public PaginaResponseDTO<ClienteDirectorioDTO> listar(@Valid @ParameterObject @ModelAttribute PaginaRequestDTO pagina,
+            @Valid @ParameterObject @ModelAttribute CrmFiltroRequestDTO filtro,
+            @RequestParam(required = false) OpcionesConsulta.Alerta alerta) {
+        return consultas.directorio(filtro, alerta, pagina);
     }
 
     @GetMapping("/{id}")

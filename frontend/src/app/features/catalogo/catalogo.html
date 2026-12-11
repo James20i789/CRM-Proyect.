@@ -20,13 +20,13 @@
       <app-icono nombre="buscar" /><input
         aria-label="Buscar en el catálogo"
         placeholder="Buscar por nombre…"
-        [(ngModel)]="texto"
+        [(ngModel)]="texto" (ngModelChange)="tipo === 'productos' && ir(0)" maxlength="120"
       />
     </div>
     @if (tipo === 'productos') {
-      <label class="check"><input type="checkbox" [(ngModel)]="soloBajo" /> Solo stock bajo</label>
+      <label class="check"><input type="checkbox" [(ngModel)]="soloBajo" (ngModelChange)="ir(0)" /> Solo stock bajo</label>
     }
-    <span class="muted">{{ visibles.length }} registros</span>
+    <span class="muted">{{ tipo === 'productos' ? total : visibles.length }} registros</span>
   </div>
   <div class="tabla">
     <table>
@@ -94,6 +94,7 @@
       </tbody>
     </table>
   </div>
+@if (tipo === 'productos') { <app-paginador [pagina]="pagina" [tamano]="tamano" [total]="total" [ocupado]="cargando()" (cambiar)="ir($event)" /> }
 </section>
 @if (modal) {
   <app-dialogo

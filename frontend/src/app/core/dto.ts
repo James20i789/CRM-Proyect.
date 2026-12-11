@@ -472,3 +472,12 @@ export type ComandaCocina = Pick<ComandaResponseDTO, 'pedidoId' | 'mesaId' | 'ca
 };
 export interface Entrega { pedidoId: number; canal: VentaResponseDTO['canal']; mesaId: number | null; direccionEntrega: string | null }
 export interface EstadoPedido { pedidoId: number; estadoServicio: VentaResponseDTO['estadoServicio'] }
+
+export interface Pagina<T> { items: T[]; pagina: number; tamano: number; total: number; paginas: number }
+export type ClienteDirectorioDTO = ClienteResponseDTO & { segmento: SegmentoClienteResponseDTO['segmento'] };
+export interface CatalogoActivoResponseDTO {
+  categorias: CategoriaResponseDTO[];
+  productos: ProductoResponseDTO[];
+  combos: ComboResponseDTO[];
+  modificadores: ModificadorResponseDTO[];
+}

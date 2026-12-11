@@ -1,29 +1,19 @@
 import { Routes } from '@angular/router';
-import { Dashboard } from './features/dashboard/dashboard';
-import { Configuracion } from './features/configuracion/configuracion';
-import { Catalogo } from './features/catalogo/catalogo';
-import { Clientes } from './features/clientes/clientes';
-import { Caja } from './features/caja/caja';
-import { Pos } from './features/pos/pos';
-import { Ventas } from './features/ventas/ventas';
-import { Reportes } from './features/reportes/reportes';
 
 import { Layout } from './layout/layout';
-import { Login, AccesoDenegado } from './features/acceso/acceso';
-import { Entregas } from './features/entregas/entregas';
 import { authGuard, roleGuard, inicioGuard, invitadoGuard } from './core/auth.guards';
 
 const protegidas: Routes = [
-  { path: 'entregas', component: Entregas, title: 'Entregas · Ágora' },
-  { path: 'dashboard', component: Dashboard, title: 'Dashboard · Ágora' },
-  { path: 'pos', component: Pos, title: 'Punto de venta · Ágora' },
-  { path: 'caja', component: Caja, title: 'Caja y arqueo · Ágora' },
-  { path: 'clientes', component: Clientes, title: 'Clientes · Ágora' },
-  { path: 'configuracion', component: Configuracion, title: 'Configuración · Ágora' },
-  { path: 'reportes', component: Reportes, title: 'Reportes · Ágora' },
+  { path: 'entregas', loadComponent: () => import('./features/entregas/entregas').then(m => m.Entregas), title: 'Entregas · Ágora' },
+  { path: 'dashboard', loadComponent: () => import('./features/dashboard/dashboard').then(m => m.Dashboard), title: 'Dashboard · Ágora' },
+  { path: 'pos', loadComponent: () => import('./features/pos/pos').then(m => m.Pos), title: 'Punto de venta · Ágora' },
+  { path: 'caja', loadComponent: () => import('./features/caja/caja').then(m => m.Caja), title: 'Caja y arqueo · Ágora' },
+  { path: 'clientes', loadComponent: () => import('./features/clientes/clientes').then(m => m.Clientes), title: 'Clientes · Ágora' },
+  { path: 'configuracion', loadComponent: () => import('./features/configuracion/configuracion').then(m => m.Configuracion), title: 'Configuración · Ágora' },
+  { path: 'reportes', loadComponent: () => import('./features/reportes/reportes').then(m => m.Reportes), title: 'Reportes · Ágora' },
   ...['ventas', 'mesas', 'comandas'].map((vista) => ({
     path: vista,
-    component: Ventas,
+    loadComponent: () => import('./features/ventas/ventas').then(m => m.Ventas),
     data: { vista },
     title: vista.charAt(0).toUpperCase() + vista.slice(1) + ' · Ágora',
   })),
@@ -34,20 +24,20 @@ const protegidas: Routes = [
     modificadores: 'Modificadores',
   }).map(([tipo, nombre]) => ({
     path: tipo,
-    component: Catalogo,
+    loadComponent: () => import('./features/catalogo/catalogo').then(m => m.Catalogo),
     data: { tipo },
     title: nombre + ' · Ágora',
   })),
 ];
 export const routes: Routes = [
-  { path: 'login', component: Login, canActivate: [invitadoGuard], title: 'Iniciar sesión · Ágora' },
+  { path: 'login', loadComponent: () => import('./features/acceso/acceso').then(m => m.Login), canActivate: [invitadoGuard], title: 'Iniciar sesión · Ágora' },
   {
     path: '',
     component: Layout,
     canActivate: [authGuard],
     children: [
-      { path: '', pathMatch: 'full', component: Login, canActivate: [inicioGuard] },
-      { path: 'acceso-denegado', component: AccesoDenegado, title: 'Acceso denegado · Ágora' },
+      { path: '', pathMatch: 'full', loadComponent: () => import('./features/acceso/acceso').then(m => m.Login), canActivate: [inicioGuard] },
+      { path: 'acceso-denegado', loadComponent: () => import('./features/acceso/acceso').then(m => m.AccesoDenegado), title: 'Acceso denegado · Ágora' },
       ...protegidas.map((ruta) => ({ ...ruta, canActivate: [roleGuard] })),
       { path: '**', redirectTo: '' },
     ],
