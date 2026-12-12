@@ -13,6 +13,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Disponible |
 | F8 · Operación | Respaldo lógico, restauración en otro esquema y conciliación del CRM | Disponible |
 | F9 · Credenciales | Bóveda local cifrada, claves de prueba individuales y revisión previa al commit | Disponible |
+| F10 · Validación | Precisión decimal en formularios, lectura estricta de JSON y pruebas de cobro | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -89,6 +90,20 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 **Servicio y cocina.** Con comanda habilitada, el recorrido es `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Con la comanda desactivada se permite la entrega directa. `estadoServicio` y `estadoCobro` permiten preparar un pedido ya pagado. La dirección de delivery se congela a partir de la petición o de la ficha del cliente.
 
 **Importes y fidelización.** El servidor redondea cada línea a dos decimales con `HALF_UP`. Del bruto resta el descuento manual y el valor del canje. El subtotal es el total dividido entre `1 + tasa/100`, redondeado a dos decimales. El impuesto es la diferencia. Por cada tramo completo de **subtotal sin impuesto después de descuentos** se gana un punto. Un ticket cubierto al 100 % se cierra con una lista vacía de pagos, conserva el canje y deja el cajón intacto.
+
+#### Cómo se valida un cobro
+
+| Dato | Valor válido | Valor rechazado |
+|---|---|---|
+| Importes, descuentos y tasas, hasta 2 decimales | `12.34` | `12.345` |
+| Cantidades, recetas y stock, hasta 3 decimales | `0.125` | `0.1251` |
+| Identificadores y puntos, números enteros en JSON | `3` | `3.5` |
+
+La [directiva de Angular](frontend/src/app/shared/decimales.ts) bloquea el envío y muestra qué campo corregir. La API revisa cada petición antes de abrir la transacción. Un campo duplicado, dos objetos JSON consecutivos o un decimal en un campo entero producen `400 JSON_INVALIDO`. Un importe con demasiados decimales produce `400 VALIDACION`.
+
+La [prueba de venta en Oracle](backend/src/test/java/com/jamesrios/crm/PosOracleTest.java) comprueba la diferencia entre validar y redondear. Se venden `0.125` unidades a `11.00` cada una. El resultado `1.375` se redondea a `1.38`. Si se reciben `1.40`, el vuelto es `0.02`. Repetir la solicitud con la misma clave devuelve el mismo ticket y conserva un único descuento de stock.
+
+Al desactivar el programa de puntos en la pantalla de configuración, se conservan las equivalencias guardadas. Los cambios pendientes en los campos ocultos se descartan al guardar.
 
 **Arqueo y anulación.** Un ticket de 118 con tasa del 18 % tiene base 100 e impuesto 18. Si se aplican 80 a tarjeta y se reciben 50 en efectivo, el cajón aumenta 38 y el vuelto es 12. La anulación de esa venta revierte 80 en tarjeta y 38 en efectivo. La reposición usa las cantidades efectivamente descontadas. La reversión también corrige puntos, número de compras, gasto y última compra vigente. Si el cliente ya gastó los puntos, puede quedar con saldo negativo.
 

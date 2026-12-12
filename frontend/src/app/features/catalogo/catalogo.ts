@@ -4,6 +4,9 @@ import * as D from '../../core/dto';
 import { Dialogo } from '../../shared/dialogo';
 import { Icono } from '../../shared/icono';
 import { EstadoVista } from '../../shared/estado';
+import { Decimales } from '../../shared/decimales';
+import { Paginador, VistaPaginada } from '../../shared/paginador';
+
 type Tipo = 'categorias' | 'productos' | 'combos' | 'modificadores';
 type Fila = D.CategoriaResponseDTO | D.ProductoResponseDTO | D.ComboResponseDTO;
 const textos = {
@@ -12,9 +15,8 @@ const textos = {
   combos: ['Combos', 'Combo', 'Recetas de productos con un precio de venta propio.'],
   modificadores: ['Modificadores', 'Modificador', 'Indicaciones disponibles para cada línea de venta.'],
 };
-import { Paginador, VistaPaginada } from '../../shared/paginador';
 @Component({
-  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista],
+  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista, Decimales],
   templateUrl: './catalogo.html',
   styleUrl: './catalogo.css',
 })

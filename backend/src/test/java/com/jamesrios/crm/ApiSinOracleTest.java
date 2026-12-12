@@ -1,6 +1,8 @@
 package com.jamesrios.crm;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.time.Instant;
 import com.jamesrios.crm.config.JwtConfig;
 import org.springframework.security.oauth2.jwt.*;
@@ -127,6 +129,43 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
         mvc.perform(put(CONFIG).contentType(MediaType.APPLICATION_JSON).content("{\"id\":2}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("JSON_INVALIDO"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        """
+        {"cabecera":{"modalidad":"INMEDIATO","canal":"MOSTRADOR","puntosCanje":1.7},
+         "detalles":[{"productoId":1,"cantidad":1}],"pagos":[]}
+        """,
+        """
+        {"cabecera":{"modalidad":"INMEDIATO","canal":"MOSTRADOR"},
+         "detalles":[{"productoId":1.8,"cantidad":1}],"pagos":[]}
+        """
+    })
+    void noTruncaPuntosNiIdentificadores(String cuerpo) throws Exception {
+        exigirJsonInvalido("/api/v1/ventas", cuerpo);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        """
+        {"pagos":[{"metodo":"EFECTIVO","recibido":10,"recibido":20}]}
+        """,
+        """
+        {"pagos":[{"metodo":"EFECTIVO","recibido":10}]} {"pagos":[]}
+        """
+    })
+    void rechazaCobrosConCamposDuplicadosODosCuerpos(String cuerpo) throws Exception {
+        exigirJsonInvalido("/api/v1/ventas/1/cobro", cuerpo);
+    }
+
+    private void exigirJsonInvalido(String ruta, String cuerpo) throws Exception {
+        mvc.perform(post(ruta).header("Idempotency-Key", "prueba-json")
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("JSON_INVALIDO"))
+                .andExpect(jsonPath("$.ruta").value(ruta))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 
     @Test

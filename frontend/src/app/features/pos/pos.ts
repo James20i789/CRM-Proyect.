@@ -8,6 +8,7 @@ import { Vista } from '../../shared/vista';
 import { Icono } from '../../shared/icono';
 import { Pago } from '../../shared/pago';
 import { Dialogo } from '../../shared/dialogo';
+import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
 import { AuthService } from '../../core/auth';
 interface Articulo {
@@ -25,7 +26,7 @@ interface Linea {
   nota: string;
 }
 @Component({
-  imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista],
+  imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales],
   templateUrl: './pos.html',
   styleUrl: './pos.css',
 })
@@ -119,6 +120,9 @@ export class Pos extends Vista implements OnInit {
   get bruto() {
     return this.lineas.reduce((s, l) => s.plus(this.importe(l)), new Decimal(0));
   }
+  get excedeBruto() {
+    return this.bruto.gt('99999999.99');
+  }
   get canje() {
     return new Decimal(this.puntos || 0).times(this.negocio.perfil()?.valorPunto || 0);
   }
@@ -141,8 +145,17 @@ export class Pos extends Vista implements OnInit {
     this.puntos = 0;
     this.direccion = this.clientes.find((c) => c.id === this.clienteId)?.direccion ?? '';
   }
+  get puedeRegistrar() {
+    return (
+      this.caja !== null &&
+      this.lineas.length > 0 &&
+      !this.excedeBruto &&
+      this.total >= 0 &&
+      !this.guardando()
+    );
+  }
   siguiente() {
-    if (!this.caja || !this.lineas.length || this.total < 0) return;
+    if (!this.puedeRegistrar) return;
     this.error.set('');
     if (this.modalidad === 'INMEDIATO') this.pagando = true;
     else void this.registrar([]);

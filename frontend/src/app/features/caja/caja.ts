@@ -1,12 +1,13 @@
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
 import { Vista } from '../../shared/vista';
 import { Dialogo } from '../../shared/dialogo';
 import { Icono } from '../../shared/icono';
 import * as D from '../../core/dto';
 @Component({
-  imports: [FormsModule, EstadoVista, Dialogo, Icono],
+  imports: [FormsModule, EstadoVista, Dialogo, Icono, Decimales],
   templateUrl: './caja.html',
   styles: [
     '.saldos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.saldo{font:700 27px var(--display);margin-top:5px}',

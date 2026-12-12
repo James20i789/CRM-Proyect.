@@ -113,7 +113,7 @@
         ><button class="btn peligro" (click)="desactivar()" [disabled]="guardando()">Desactivar</button>
       </div>
     } @else {
-      <form #form="ngForm" (ngSubmit)="guardar()">
+      <form #form="ngForm" (ngSubmit)="form.valid && guardar()">
         <div class="formgrid">
           <label class="ancho"
             >Nombre<input
@@ -136,13 +136,16 @@
             <label
               >Precio final<input
                 type="number"
-                step=".01"
+                [appDecimales]="2"
                 min="0"
                 max="99999999.99"
                 name="precio"
                 [(ngModel)]="precio"
                 required
             /></label>
+            @if (form.hasError('decimales', 'precio')) {
+              <p class="ancho alerta error" role="alert">El precio admite hasta 2 decimales.</p>
+            }
           }
           @if (tipo === 'productos') {
             <label class="check ancho"
@@ -150,7 +153,8 @@
             ><label
               >Stock actual<input
                 type="number"
-                step=".001"
+                [appDecimales]="3"
+                max="999999999.999"
                 min="0"
                 name="stock"
                 [(ngModel)]="stock"
@@ -158,12 +162,16 @@
             ><label
               >Stock mínimo<input
                 type="number"
-                step=".001"
+                [appDecimales]="3"
+                max="999999999.999"
                 min="0"
                 name="minimo"
                 [(ngModel)]="minimo"
                 required
             /></label>
+            @if (form.hasError('decimales', 'stock') || form.hasError('decimales', 'minimo')) {
+              <p class="ancho alerta error" role="alert">Las existencias admiten hasta 3 decimales.</p>
+            }
             @if (!categorias.length) {
               <p class="ancho sub">Crea una categoría activa para registrar productos.</p>
             }
@@ -185,7 +193,8 @@
                       type="number"
                       [name]="'cantidad' + n"
                       min=".001"
-                      step=".001"
+                      [appDecimales]="3"
+                      max="999999999.999"
                       required
                       [(ngModel)]="i.cantidad" /></label
                   ><button
@@ -197,6 +206,9 @@
                     <app-icono nombre="menos" />
                   </button>
                 </div>
+                @if (form.hasError('decimales', 'cantidad' + n)) {
+                  <p class="alerta error" role="alert">La cantidad admite hasta 3 decimales.</p>
+                }
               }
               <button type="button" class="btn" (click)="items.push({ productoId: null, cantidad: 1 })">
                 Agregar producto

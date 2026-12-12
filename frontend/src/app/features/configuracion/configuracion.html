@@ -12,7 +12,7 @@
   (reintentar)="actualizar()"
 />
 @if (modelo; as m) {
-  <form class="pila contenedor-form" #form="ngForm" (ngSubmit)="guardar()">
+  <form class="pila contenedor-form" #form="ngForm" (ngSubmit)="form.valid && guardar()">
     <section class="panel">
       <div class="cardhead"><h2>Datos del negocio</h2></div>
       <div class="formgrid">
@@ -41,7 +41,7 @@
             type="number"
             min="0"
             max="100"
-            step=".01"
+            [appDecimales]="2"
             name="tasa"
             [(ngModel)]="m.tasaImpuesto"
             required /></label
@@ -53,6 +53,9 @@
             required /></label
         ><label>Zona horaria<input name="zona" [(ngModel)]="m.zonaHoraria" required /></label>
       </div>
+      @if (form.hasError('decimales', 'tasa')) {
+        <p class="alerta error" role="alert">El impuesto admite hasta 2 decimales.</p>
+      }
     </section>
     <section class="panel">
       <div class="cardhead"><h2>Funciones del negocio</h2></div>
@@ -72,7 +75,8 @@
             >Gasto sin impuesto por punto<input
               type="number"
               min=".01"
-              step=".01"
+              [appDecimales]="2"
+              max="99999999.99"
               required
               name="gasto"
               [(ngModel)]="m.gastoPorPunto" /></label
@@ -80,12 +84,16 @@
             >Valor de canje por punto<input
               type="number"
               min=".01"
-              step=".01"
+              [appDecimales]="2"
+              max="99999999.99"
               required
               name="valor"
               [(ngModel)]="m.valorPunto"
           /></label>
         </div>
+        @if (form.hasError('decimales', 'gasto') || form.hasError('decimales', 'valor')) {
+          <p class="alerta error" role="alert">Los importes por punto admiten hasta 2 decimales.</p>
+        }
       }
     </section>
     <div class="pie">

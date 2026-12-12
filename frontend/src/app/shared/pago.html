@@ -1,6 +1,6 @@
 <app-dialogo titulo="Cobrar venta" [ocupado]="ocupado" (cerrar)="cerrar.emit()"
   ><app-estado [error]="error" />
-  <form #f="ngForm" (ngSubmit)="enviar()">
+  <form #f="ngForm" (ngSubmit)="f.valid && enviar()">
     <div class="par saldo">
       <span>Total a cobrar</span><b class="total">{{ negocio.moneda(total, moneda) }}</b>
     </div>
@@ -16,7 +16,7 @@
           >Importe recibido<input
             type="number"
             min=".01"
-            step=".01"
+            [appDecimales]="2"
             max="99999999.99"
             required
             [(ngModel)]="p.recibido"
@@ -25,6 +25,9 @@
           ×
         </button>
       </div>
+      @if (f.hasError('decimales', 'recibido' + i)) {
+        <p class="alerta error" role="alert">El importe recibido admite hasta 2 decimales.</p>
+      }
     }
     @if (total > 0) {
       <button class="btn" type="button" (click)="agregar()">Agregar medio de pago</button>
@@ -45,7 +48,7 @@
     }
     <div class="pie">
       <button type="button" class="btn" [disabled]="ocupado" (click)="cerrar.emit()">Cancelar</button
-      ><button class="btn primario" [disabled]="f.invalid || pendiente > 0 || excesoDigital || ocupado">
+      ><button class="btn primario" [disabled]="!f.valid || !puedeCobrar">
         Confirmar cobro
       </button>
     </div>

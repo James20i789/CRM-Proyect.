@@ -68,7 +68,7 @@
       <h2>Ticket actual</h2>
       <span class="etiqueta">{{ lineas.length }} líneas</span>
     </div>
-    <form #f="ngForm" (ngSubmit)="siguiente()">
+    <form #f="ngForm" (ngSubmit)="f.valid && siguiente()">
       <div class="formgrid">
         <label class="ancho"
           >Cliente<select aria-label="Cliente" name="cliente" [(ngModel)]="clienteId" (ngModelChange)="cambiarCliente()">
@@ -133,13 +133,16 @@
               >Cantidad<input
                 type="number"
                 min=".001"
-                step=".001"
+                [appDecimales]="3"
                 max="999999999.999"
                 required
                 [name]="'cantidad' + i"
                 [(ngModel)]="l.cantidad" /></label
             ><b>{{ negocio.moneda(importe(l).toNumber()) }}</b>
           </div>
+          @if (f.hasError('decimales', 'cantidad' + i)) {
+            <p class="alerta error" role="alert">La cantidad admite hasta 3 decimales.</p>
+          }
           <details>
             <summary>Nota y modificadores</summary>
             <label>Nota<input [name]="'nota' + i" maxlength="250" [(ngModel)]="l.nota" /></label>
@@ -163,17 +166,29 @@
           >Descuento<input
             type="number"
             min="0"
-            step=".01"
+            [appDecimales]="2"
             max="99999999.99"
             name="descuento"
             [(ngModel)]="descuento"
         /></label>
         @if (negocio.perfil()?.usaPuntos && clienteId) {
           <label
-            >Puntos a canjear<input type="number" min="0" step="1" name="puntos" [(ngModel)]="puntos"
+            >Puntos a canjear<input
+              type="number"
+              min="0"
+              max="999999999999"
+              [appDecimales]="0"
+              name="puntos"
+              [(ngModel)]="puntos"
           /></label>
         }
       </div>
+      @if (f.hasError('decimales', 'descuento')) {
+        <p class="alerta error" role="alert">El descuento admite hasta 2 decimales.</p>
+      }
+      @if (f.hasError('decimales', 'puntos')) {
+        <p class="alerta error" role="alert">Los puntos se canjean en números enteros.</p>
+      }
       <div class="totales seccion">
         <div>
           <span>Bruto</span><b>{{ negocio.moneda(bruto.toNumber()) }}</b>
@@ -194,12 +209,16 @@
           <span>Total</span><b>{{ negocio.moneda(total) }}</b>
         </div>
       </div>
-      @if (total < 0) {
+      @if (excedeBruto) {
+        <p class="alerta error" role="alert">
+          El bruto supera el máximo de {{ negocio.moneda(99999999.99) }} por ticket.
+        </p>
+      } @else if (total < 0) {
         <p class="alerta error">El descuento supera el importe del ticket.</p>
       }
       <button
         class="btn primario cobrar"
-        [disabled]="!caja || !lineas.length || f.invalid || total < 0 || guardando()"
+        [disabled]="!f.valid || !puedeRegistrar"
       >
         {{ modalidad === 'INMEDIATO' ? 'Continuar al cobro' : 'Registrar pedido' }}
       </button>

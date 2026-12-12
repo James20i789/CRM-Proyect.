@@ -118,6 +118,35 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void corregirDecimalesNoDuplicaElTicketNiMueveStockAntesDeTiempo() throws Exception {
+        abrir();
+        long productoId = producto(11, 2);
+        var dto = solicitud(productoId, "INMEDIATO");
+        var detalle = dto.withObject("/detalles/0");
+        var efectivo = pago("EFECTIVO", 2);
+        pagos(dto, efectivo);
+        String solicitud = clave();
+        var antes = conteos();
+
+        detalle.put("cantidad", new BigDecimal("0.1251"));
+        enviar(post(API + "ventas"), dto, 400, solicitud);
+        detalle.put("cantidad", new BigDecimal("0.125"));
+        efectivo.put("recibido", new BigDecimal("1.401"));
+        enviar(post(API + "ventas"), dto, 400, solicitud);
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(productoId)).isEqualByComparingTo("2");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+
+        efectivo.put("recibido", new BigDecimal("1.40"));
+        var venta = enviar(post(API + "ventas"), dto, 201, solicitud);
+        assertThat(enviar(post(API + "ventas"), dto, 201, solicitud)).isEqualTo(venta);
+        dinero(venta, "total", "1.38");
+        dinero(venta, "vuelto", "0.02");
+        dinero(leer("cajas/abierta"), "esperado", "101.38");
+        assertThat(stock(productoId)).isEqualByComparingTo("1.875");
+    }
+
+    @Test
     void cobroMixtoArqueoYReversionExacta() throws Exception {
         abrir();
         movimiento("INGRESO", 7);
