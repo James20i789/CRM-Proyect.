@@ -14,6 +14,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F8 · Operación | Respaldo lógico, restauración en otro esquema y conciliación del CRM | Disponible |
 | F9 · Credenciales | Bóveda local cifrada, claves de prueba individuales y revisión previa al commit | Disponible |
 | F10 · Validación | Precisión decimal en formularios, lectura estricta de JSON y pruebas de cobro | Disponible |
+| F11 · Recuperación de ventas | Consulta en Oracle tras un corte, reintento con la clave original y protección por cuenta | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -73,7 +74,7 @@ Las colecciones de ejemplos están en [fase-1.http](backend/http/fase-1.http) y 
 
 ### Caja y POS
 
-Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idempotency-Key` de hasta 64 caracteres. Usa una clave por operación. Si se pierde la respuesta, repite la misma petición y clave para recuperar el resultado confirmado. Reutilizar la clave con otra ruta o contenido devuelve `409`. La clave y la respuesta se confirman junto con los datos de negocio.
+Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idempotency-Key` de 1 a 64 caracteres. Genera una clave distinta por operación. Oracle confirma la clave y la respuesta en la misma transacción que la venta o el movimiento. Reutilizar la clave con otra ruta o contenido devuelve `409`. Si se corta la conexión al registrar una venta, consulta primero su confirmación.
 
 | Método y ruta bajo `/api/v1` | Uso |
 |---|---|
@@ -81,6 +82,7 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 | `POST /cajas/{id}/movimientos`, `GET /cajas/{id}/movimientos` | Registrar ingresos/egresos manuales de efectivo con motivo y consultar el libro por medio de pago. |
 | `POST /cajas/{id}/cierre` | Enviar el efectivo contado. El sistema guarda esperado, contado y diferencia. Hay que resolver los pedidos pendientes de cobro antes de cerrar. |
 | `POST /ventas`, `GET /ventas`, `GET /ventas/{id}` | Registrar o consultar una operación por su ID de pedido. Para cada línea envía un `productoId` o un `comboId`, cantidad y, opcionalmente, nota e IDs de modificadores. El servidor obtiene los precios del catálogo. |
+| `GET /ventas/confirmacion` | Consultar en Oracle el resultado de `POST /ventas` con la misma cabecera `Idempotency-Key`. Devuelve `registrada` y `venta`. Admite tanto el cobro inmediato como el registro de pedidos para cobrar al entregar. |
 | `PATCH /ventas/{id}/estado`, `POST /ventas/{id}/cobro` | Avanzar el servicio y cobrar el pedido entregado. Cada pago lleva `metodo` y `recibido`. |
 | `POST /ventas/{id}/anulacion` | Enviar el motivo. El backend exige la caja original abierta y registra los contrasientos. |
 | `GET /mesas`, `GET /comandas` | Consultar mesas activas habilitadas y comandas de cocina pendientes de entrega. |
@@ -90,6 +92,23 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 **Servicio y cocina.** Con comanda habilitada, el recorrido es `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Con la comanda desactivada se permite la entrega directa. `estadoServicio` y `estadoCobro` permiten preparar un pedido ya pagado. La dirección de delivery se congela a partir de la petición o de la ficha del cliente.
 
 **Importes y fidelización.** El servidor redondea cada línea a dos decimales con `HALF_UP`. Del bruto resta el descuento manual y el valor del canje. El subtotal es el total dividido entre `1 + tasa/100`, redondeado a dos decimales. El impuesto es la diferencia. Por cada tramo completo de **subtotal sin impuesto después de descuentos** se gana un punto. Un ticket cubierto al 100 % se cierra con una lista vacía de pagos, conserva el canje y deja el cajón intacto.
+
+#### Si se corta la conexión al registrar una venta
+
+Conserva la pestaña y evita volver a cobrar al cliente. Pulsa **Verificar venta** o recarga el POS. Angular consulta la clave en Oracle antes de ofrecer cualquier reenvío.
+
+| Resultado de la consulta | Qué hacer |
+|---|---|
+| `200` con `registrada: true` | **Registro recuperado** muestra el ticket o pedido original. Pulsa **Finalizar**. Consulta el estado actual en Ventas si hubo cambios posteriores. |
+| `200` con `registrada: false` y `venta: null` | Aún no hay un registro confirmado. Revisa el importe y pulsa **Reintentar la misma venta**. El POS envía el mismo cuerpo con la misma clave. Si el primer intento se confirma mientras tanto, Oracle conserva un único registro. |
+| Sin conexión o `503` | El resultado sigue pendiente. Restablece la conexión y vuelve a consultar. El POS mantiene bloqueado el reenvío. |
+| `409 CLAVE_REUTILIZADA` o borrador ilegible | Pide al responsable que compruebe las ventas y los movimientos de la caja. Pulsa **Ya revisé la caja** después de la comprobación. Esto descarta el intento local y conserva el historial de Oracle. |
+
+**Acceso.** Solo la cuenta que registró la operación puede recuperar su respuesta por clave. Otra cuenta con permiso para esa operación recibe `409` sin el comprobante, aunque comparta el rol. La misma protección se aplica a los reintentos de cobro, cambio de estado y anulación de `/ventas/{id}`. Los permisos para consultar Ventas por ID siguen vigentes. Cocina carece de acceso a la confirmación y el mesero solo puede recuperar pedidos propios de cobro al entregar.
+
+**Pestaña y sesión.** Usa HTTPS o `localhost`. El POS conserva un intento por cuenta y pestaña en `sessionStorage`. Guarda la clave de reintento y cifra el borrador con AES-GCM mediante Web Crypto. La llave se deriva del token de la sesión. Al volver a iniciar sesión con la misma cuenta se puede recuperar un registro ya confirmado. Si el intento nunca llegó al servidor, la sesión nueva no puede descifrarlo y se requiere revisión de caja. Cerrar la pestaña o borrar sus datos puede eliminar la clave local. En ese caso, revisa Ventas antes de registrar otro ticket. El cifrado local tampoco protege frente a scripts maliciosos que controlen la sesión.
+
+**Actualización desde Fase 10.** Se reutiliza `SOLICITUD_POS` sin cambios de esquema. Resuelve los intentos pendientes antes de actualizar la API y la SPA. Las claves de ventas antiguas carecen de una vinculación verificable con el ID de cuenta y devuelven `409` al intentar recuperarlas. Los pedidos y tickets anteriores siguen disponibles en Ventas.
 
 #### Cómo se valida un cobro
 
@@ -245,6 +264,8 @@ python -m unittest discover -s e2e -v
 ```
 
 Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `CRM_E2E_CLAVE`. Si Chromium ya está instalado, `CRM_E2E_CHROMIUM` acepta la ruta de su ejecutable. El test de directorio filtra 21 clientes de prueba, cambia de página y da de baja sus registros al terminar. El test de ventas inicia sesión, abre con 100, registra al cliente y verifica que el POS reutilice el catálogo y lo actualice al editar un producto. Cobra 118 con tarjeta y efectivo, comprueba el vuelto de 12, consulta el perfil 360° y los reportes y cierra con 138 y diferencia cero.
+
+Las [pruebas de recuperación del POS](frontend/e2e/test_recuperacion_venta.py) usan una caja y un producto independientes por caso. Chromium corta la red antes de enviar la venta o después de recibir la confirmación del servidor. En ambos recorridos se verifica un único movimiento de 18, efectivo esperado de 118 y stock de 4 sobre 5 unidades iniciales. Un tercer caso cambia de sesión antes del reintento y verifica que la caja siga en 100 y el stock en 5. Cada prueba cierra su caja al terminar.
 
 ## Respaldo y recuperación de Oracle
 

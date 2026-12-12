@@ -71,6 +71,10 @@ public class OpenApiConfig {
             }
             path.readOperationsMap().forEach((metodo, operacion) -> {
                 var respuestas = operacion.getResponses();
+                if (ruta.equals("/api/v1/ventas/confirmacion")) {
+                    error(respuestas, "400", "Falta la clave de la solicitud o su formato es inválido");
+                    error(respuestas, "409", "La clave pertenece a otra cuenta u operación");
+                }
                 if (metodo != PathItem.HttpMethod.GET || ruta.contains("{id}")) {
                     error(respuestas, "400", "Entrada inválida");
                     error(respuestas, "404", "Recurso o referencia inexistente");

@@ -1,20 +1,25 @@
 package com.jamesrios.crm.controller;
 
-import com.jamesrios.crm.dto.request.pos.*;
 import com.jamesrios.crm.dto.request.consulta.*;
+import com.jamesrios.crm.dto.request.pos.*;
 import com.jamesrios.crm.dto.response.consulta.*;
-
-import com.jamesrios.crm.service.ConsultaEmpresarialService;
-import org.springdoc.core.annotations.ParameterObject;
 import com.jamesrios.crm.dto.response.pos.*;
+import com.jamesrios.crm.service.AuthService;
+import com.jamesrios.crm.service.ConsultaEmpresarialService;
 import com.jamesrios.crm.service.pos.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PostAuthorize;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -25,9 +30,15 @@ public class VentaController {
     private final ConsultaVentaService consulta;
     private final ComandoPosService comandos;
     private final ConsultaEmpresarialService consultas;
+    private final AuthService auth;
 
     public VentaController(
-            VentaService ventas, ConsultaVentaService consulta, ComandoPosService comandos, ConsultaEmpresarialService consultas) {
+            VentaService ventas,
+            ConsultaVentaService consulta,
+            ComandoPosService comandos,
+            ConsultaEmpresarialService consultas,
+            AuthService auth) {
+        this.auth = auth;
         this.consultas = consultas;
         this.ventas = ventas;
         this.consulta = consulta;
@@ -35,7 +46,8 @@ public class VentaController {
     }
 
     @GetMapping
-    public PaginaResponseDTO<VentaResponseDTO> listar(@Valid @ParameterObject @ModelAttribute VentaFiltroRequestDTO filtro,
+    public PaginaResponseDTO<VentaResponseDTO> listar(
+            @Valid @ParameterObject @ModelAttribute VentaFiltroRequestDTO filtro,
             @Valid @ParameterObject @ModelAttribute PaginaRequestDTO pagina) {
         return consultas.ventas(filtro, pagina);
     }
@@ -45,25 +57,48 @@ public class VentaController {
         return consulta.consultar(id);
     }
 
+    @GetMapping("/confirmacion")
+    @Operation(summary = "Consultar el registro de una venta propia sin volver a cobrar")
+    @PostAuthorize(
+            "!hasRole('MESERO_VENDEDOR') or !returnObject.registrada()"
+                    + " or returnObject.venta().modalidad().name() == 'AL_ENTREGAR'")
+    public ConfirmacionVentaResponseDTO confirmacion(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave) {
+        return comandos.confirmacionVenta(clave, auth.cuenta(jwt).id());
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @org.springframework.security.access.prepost.PreAuthorize("!hasRole('MESERO_VENDEDOR') or (#dto.cabecera().modalidad().name() == 'AL_ENTREGAR' and #dto.pagos().isEmpty())")
+    @PreAuthorize(
+            "!hasRole('MESERO_VENDEDOR') or (#dto.cabecera().modalidad().name() == 'AL_ENTREGAR'"
+                    + " and #dto.pagos().isEmpty())")
     public VentaResponseDTO registrar(
+            @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaRequestDTO dto) {
         return comandos.ejecutar(
-                clave, "REGISTRAR", dto, 201, VentaResponseDTO.class, () -> ventas.registrar(dto));
+                clave,
+                ComandoPosService.registroVenta(auth.cuenta(jwt).id()),
+                dto,
+                201,
+                VentaResponseDTO.class,
+                () -> ventas.registrar(dto));
     }
+
+    // En pedidos existentes la operación identifica el pedido y la huella incluye al operador.
+    private record AccionPedido(long usuarioId, Object datos) {}
 
     @PostMapping("/{id}/cobro")
     public VentaResponseDTO cobrar(
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable @Positive long id,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaCobroRequestDTO dto) {
         return comandos.ejecutar(
                 clave,
                 "COBRO/" + id,
-                dto,
+                new AccionPedido(auth.cuenta(jwt).id(), dto),
                 200,
                 VentaResponseDTO.class,
                 () -> ventas.cobrar(id, dto));
@@ -71,13 +106,14 @@ public class VentaController {
 
     @PatchMapping("/{id}/estado")
     public VentaResponseDTO avanzar(
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable @Positive long id,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaEstadoRequestDTO dto) {
         return comandos.ejecutar(
                 clave,
                 "ESTADO/" + id,
-                dto,
+                new AccionPedido(auth.cuenta(jwt).id(), dto),
                 200,
                 VentaResponseDTO.class,
                 () -> ventas.avanzar(id, dto));
@@ -85,13 +121,14 @@ public class VentaController {
 
     @PostMapping("/{id}/anulacion")
     public VentaResponseDTO anular(
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable @Positive long id,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaAnulacionRequestDTO dto) {
         return comandos.ejecutar(
                 clave,
                 "ANULACION/" + id,
-                dto,
+                new AccionPedido(auth.cuenta(jwt).id(), dto),
                 200,
                 VentaResponseDTO.class,
                 () -> ventas.anular(id, dto));

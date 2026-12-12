@@ -1,4 +1,5 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, DestroyRef, inject, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import Decimal from 'decimal.js';
@@ -11,6 +12,8 @@ import { Dialogo } from '../../shared/dialogo';
 import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
 import { AuthService } from '../../core/auth';
+import { BorradorVenta, IntentoVenta } from './intento-venta';
+
 interface Articulo {
   id: number;
   tipo: 'producto' | 'combo';
@@ -26,6 +29,7 @@ interface Linea {
   nota: string;
 }
 @Component({
+  providers: [IntentoVenta],
   imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales],
   templateUrl: './pos.html',
   styleUrl: './pos.css',
@@ -53,9 +57,71 @@ export class Pos extends Vista implements OnInit {
   pagando = false;
   resultado?: D.VentaResponseDTO;
   listo = false;
+  private readonly intento = inject(IntentoVenta);
+  private readonly vida = inject(DestroyRef);
+  revision: 'normal' | 'consultar' | 'reintentar' | 'sinBorrador' | 'conflicto' = 'consultar';
+  borrador: (BorradorVenta & { clave: string }) | null = null;
+  recuperada = false;
+
   ngOnInit() {
-    void this.actualizar();
+    void this.verificar();
   }
+
+  verificar() {
+    return this.escribir(async () => {
+      this.revision = 'consultar';
+      this.borrador = null;
+      let clave: string | null;
+      try {
+        clave = this.intento.clave();
+      } catch (error) {
+        this.revision = 'conflicto';
+        throw error;
+      }
+      if (!clave) {
+        this.revision = 'normal';
+        await this.actualizar();
+        return;
+      }
+      let respuesta: D.ConfirmacionVentaResponseDTO;
+      try {
+        respuesta = await this.api.confirmacionVenta(clave);
+      } catch (error) {
+        if (error instanceof HttpErrorResponse && error.status === 409) this.revision = 'conflicto';
+        throw error;
+      }
+      if (this.vida.destroyed) return;
+      if (respuesta.registrada && respuesta.venta) {
+        await this.mostrarVenta(clave, respuesta.venta, true);
+        return;
+      }
+      if (respuesta.registrada !== false || respuesta.venta !== null) {
+        throw new Error('No se pudo confirmar el estado de la venta.');
+      }
+      const datos = await this.intento.borrador(clave);
+      this.borrador = datos ? { ...datos, clave } : null;
+      this.revision = this.borrador ? 'reintentar' : 'sinBorrador';
+    });
+  }
+
+  reintentar() {
+    return this.escribir(async () => {
+      if (this.revision !== 'reintentar' || !this.borrador) return;
+      const { clave, solicitud } = this.borrador;
+      this.revision = 'consultar';
+      if (this.intento.clave() !== clave) {
+        throw new Error('El intento cambió. Vuelve a consultar la venta.');
+      }
+      await this.enviar(clave, solicitud);
+    });
+  }
+
+  terminarRevision() {
+    if (this.revision !== 'sinBorrador' && this.revision !== 'conflicto') return;
+    this.intento.descartarRevisado();
+    void this.nuevaVenta();
+  }
+
   actualizar() {
     return this.cargar(
       async () => {
@@ -147,6 +213,7 @@ export class Pos extends Vista implements OnInit {
   }
   get puedeRegistrar() {
     return (
+      this.revision === 'normal' &&
       this.caja !== null &&
       this.lineas.length > 0 &&
       !this.excedeBruto &&
@@ -163,7 +230,7 @@ export class Pos extends Vista implements OnInit {
   registrar(pagos: D.VentaPagoRequestDTO[]) {
     return this.escribir(async () => {
       if (!this.caja) throw Error('Abre una caja para vender.');
-      const r = await this.api.vender({
+      const solicitud: D.VentaRequestDTO = {
         cabecera: {
           cajaId: this.caja,
           clienteId: this.clienteId,
@@ -179,21 +246,64 @@ export class Pos extends Vista implements OnInit {
           comboId: l.articulo.tipo === 'combo' ? l.articulo.id : null,
           cantidad: l.cantidad!,
           nota: l.nota,
-          modificadores: l.modificadores,
+          modificadores: [...l.modificadores],
         })),
         pagos,
+      };
+      const clave = await this.intento.guardar({
+        solicitud,
+        total: this.total,
+        moneda: this.negocio.perfil()?.moneda ?? 'PEN',
       });
-      this.pagando = false;
-      this.resultado = r;
-      this.lineas = [];
-      this.descuento = 0;
-      this.puntos = 0;
-      this.clienteId = null;
-      this.mesaId = null;
-      this.direccion = '';
-      this.canal = 'MOSTRADOR';
-      this.modalidad = this.modalidadInicial;
-      await this.actualizar();
+      if (!this.vida.destroyed) await this.enviar(clave, solicitud);
     });
+  }
+
+  private async enviar(clave: string, solicitud: D.VentaRequestDTO) {
+    let venta: D.VentaResponseDTO;
+    try {
+      venta = await this.api.vender(solicitud, clave);
+    } catch (error) {
+      if (this.vida.destroyed) return;
+      if (
+        error instanceof HttpErrorResponse &&
+        error.error?.traceId &&
+        [400, 404, 409].includes(error.status) &&
+        error.error.codigo !== 'CLAVE_REUTILIZADA'
+      ) {
+        // Rechazo confirmado por la API. El operador puede corregir los datos.
+        this.intento.finalizar(clave);
+        this.borrador = null;
+        this.revision = 'normal';
+        if (!this.listo) await this.actualizar();
+      } else {
+        this.pagando = false;
+        this.revision = 'consultar';
+      }
+      throw error;
+    }
+    if (!this.vida.destroyed) await this.mostrarVenta(clave, venta, false);
+  }
+
+  private mostrarVenta(clave: string, venta: D.VentaResponseDTO, recuperada: boolean) {
+    this.intento.finalizar(clave);
+    this.recuperada = recuperada;
+    this.resultado = venta;
+    return this.nuevaVenta();
+  }
+
+  private nuevaVenta() {
+    this.revision = 'normal';
+    this.borrador = null;
+    this.pagando = false;
+    this.lineas = [];
+    this.descuento = 0;
+    this.puntos = 0;
+    this.clienteId = null;
+    this.mesaId = null;
+    this.direccion = '';
+    this.canal = 'MOSTRADOR';
+    this.modalidad = this.modalidadInicial;
+    return this.actualizar();
   }
 }

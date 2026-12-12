@@ -54,6 +54,11 @@ Idempotency-Key: {{lote}}-venta
   "pagos":[{"metodo":"TARJETA","recibido":80},{"metodo":"EFECTIVO","recibido":50}]
 }
 
+### Recuperar el registro con la misma cuenta y clave si se perdió la respuesta
+GET {{baseUrl}}/ventas/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-venta
+
 ### Consultar ticket y vuelto
 GET {{baseUrl}}/ventas/{{ventaF3.response.body.$.id}}
 Authorization: Bearer {{$processEnv CRM_TOKEN}}

@@ -1,4 +1,5 @@
 import { Component, HostListener, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs';
 import { Icono, IconoNombre } from '../shared/icono';
@@ -72,7 +73,7 @@ export class Layout {
   constructor() {
     void this.iniciar();
     this.router.events
-      .pipe(filter((e) => e instanceof NavigationEnd))
+      .pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe(() => (this.movil = false));
   }
   async iniciar() {

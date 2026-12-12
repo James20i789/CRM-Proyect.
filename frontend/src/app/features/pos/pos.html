@@ -10,9 +10,40 @@
   [error]="pagando ? '' : error()"
   [cargando]="cargando()"
   [aviso]="aviso()"
-  [reintento]="true"
+  [reintento]="revision === 'normal'"
   (reintentar)="actualizar()"
 />
+@if (revision !== 'normal') {
+  <section class="panel revision" aria-live="polite">
+    <h2>Venta pendiente de verificación</h2>
+    @if (guardando()) {
+      <p>Verificando la operación. No vuelvas a cobrar al cliente.</p>
+    } @else if (revision === 'consultar') {
+      <p>Falta confirmar si la venta se registró. Consulta el resultado antes de volver a cobrar.</p>
+      <button class="btn primario" (click)="verificar()">Verificar venta</button>
+    } @else if (revision === 'reintentar' && borrador) {
+      <p>La venta aún no figura en la caja. Puedes reenviar los mismos datos con la clave original.</p>
+      <div class="par">
+        <span>{{ etiqueta(borrador.solicitud.cabecera.canal) }} · {{ etiqueta(borrador.solicitud.cabecera.modalidad) }}</span>
+        <b>{{ negocio.moneda(borrador.total, borrador.moneda) }}</b>
+      </div>
+      @for (pago of borrador.solicitud.pagos; track $index) {
+        <div class="par">
+          <span>{{ etiqueta(pago.metodo) }} recibido</span>
+          <b>{{ negocio.moneda(pago.recibido, borrador.moneda) }}</b>
+        </div>
+      }
+      <div class="acciones">
+        <button class="btn" (click)="verificar()">Volver a consultar</button>
+        <button class="btn primario" (click)="reintentar()">Reintentar la misma venta</button>
+      </div>
+    } @else {
+      <p>No se puede reenviar este intento. Revisa las ventas con el responsable de caja antes de continuar.</p>
+      <button class="btn" (click)="verificar()">Volver a consultar</button>
+      <button class="btn" (click)="terminarRevision()">Ya revisé la caja</button>
+    }
+  </section>
+} @else {
 @if (listo && !caja) {
   <div class="alerta espera">
     <app-icono nombre="caja" /> La caja está cerrada. @if (auth.permite('caja')) { <a routerLink="/caja">Abrir caja</a> }
@@ -225,6 +256,7 @@
     </form>
   </section>
 </div>
+}
 @if (pagando) {
   <app-pago
     [total]="total"
@@ -237,9 +269,13 @@
 }
 @if (resultado; as v) {
   <app-dialogo
-    [titulo]="v.ticket ? 'Venta registrada' : 'Pedido registrado'"
+    [titulo]="recuperada ? 'Registro recuperado' : v.ticket ? 'Venta registrada' : 'Pedido registrado'"
     (cerrar)="resultado = undefined"
-    ><div class="par">
+  >
+    @if (recuperada) {
+      <p class="alerta ok" role="status">Registro original recuperado. La operación se realizó una sola vez.</p>
+    }
+    <div class="par">
       <b>{{ v.ticket || 'Pedido #' + v.id }}</b
       ><span class="etiqueta">{{ etiqueta(v.estado) }}</span>
     </div>

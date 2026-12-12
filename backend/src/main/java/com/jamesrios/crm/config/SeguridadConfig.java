@@ -60,6 +60,7 @@ public class SeguridadConfig {
                                         .requestMatchers(
                                                 HttpMethod.GET,
                                                 API + "catalogo/activo",
+                                                API + "ventas/confirmacion",
                                                 API + "mesas",
                                                 API + "salon/**",
                                                 API + "productos",

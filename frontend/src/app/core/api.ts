@@ -53,10 +53,13 @@ export class Api {
 
   private readonly configuracion = new LecturaTemporal<D.NegocioConfigResponseDTO>();
   private readonly articulos = new LecturaTemporal<D.CatalogoActivoResponseDTO>();
-  private readonly cambios = typeof BroadcastChannel === 'function' ? new BroadcastChannel('crm-catalogo') : null;
+  private cambios = typeof BroadcastChannel === 'function' ? new BroadcastChannel('crm-catalogo') : null;
   constructor() {
     this.cambios?.addEventListener('message', () => this.invalidar(false));
-    inject(DestroyRef).onDestroy(() => this.cambios?.close());
+    inject(DestroyRef).onDestroy(() => {
+      this.cambios?.close();
+      this.cambios = null;
+    });
   }
   private invalidar(notificar = true) {
     this.configuracion.invalidar();
@@ -189,8 +192,22 @@ export class Api {
   movimiento(id: number, c: D.MovimientoCajaRequestDTO) {
     return this.comando<D.MovimientoCajaResponseDTO>('cajas/' + id + '/movimientos', c);
   }
-  vender(c: D.VentaRequestDTO) {
-    return this.comando<D.VentaResponseDTO>('ventas', c);
+  // El POS guarda la clave antes de transmitir, para conservarla al recargar la pestaña.
+  vender(cuerpo: D.VentaRequestDTO, clave: string) {
+    return firstValueFrom(
+      this.http.post<D.VentaResponseDTO>(this.base + 'ventas', cuerpo, {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    ).finally(() => this.invalidar());
+  }
+  async confirmacionVenta(clave: string) {
+    const respuesta = await firstValueFrom(
+      this.http.get<D.ConfirmacionVentaResponseDTO>(this.base + 'ventas/confirmacion', {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    );
+    if (respuesta.registrada) this.invalidar();
+    return respuesta;
   }
   cobrar(id: number, c: D.VentaCobroRequestDTO) {
     return this.comando<D.VentaResponseDTO>('ventas/' + id + '/cobro', c);

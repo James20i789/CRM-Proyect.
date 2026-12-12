@@ -1,3 +1,13 @@
+.revision {
+  display: grid;
+  gap: 16px;
+  max-width: 620px;
+  margin: 24px auto;
+  padding: 24px;
+}
+.revision .btn {
+  justify-self: start;
+}
 .pos {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr);

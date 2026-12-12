@@ -1,6 +1,7 @@
 package com.jamesrios.crm;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -16,9 +17,11 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -115,6 +118,131 @@ class PosOracleTest extends ClaveJwtPrueba {
         if (original != null) {
             enviar(put(API + "configuracion-negocio"), original, 200, clave());
         }
+    }
+
+    @Test
+    void consultarLaClaveRecuperaElTicketSinUnSegundoCobro() throws Exception {
+        abrir();
+        long productoId = producto(18, 5);
+        String llave = clave();
+        var dto = solicitud(productoId, "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 20));
+        var antes = conteos();
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrada").value(false))
+                .andExpect(jsonPath("$.venta").isEmpty());
+        assertThat(conteos()).isEqualTo(antes);
+
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        var despues = conteos();
+        var respuesta = mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrada").value(true))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andReturn().getResponse();
+        assertThat(json.readTree(respuesta.getContentAsByteArray()).get("venta")).isEqualTo(venta);
+        assertThat(enviar(post(API + "ventas"), dto, 201, llave)).isEqualTo(venta);
+        assertThat(conteos()).isEqualTo(despues);
+        dinero(leer("cajas/abierta"), "esperado", "118");
+        assertThat(stock(productoId)).isEqualByComparingTo("4");
+        assertThat(metrica("NUM_COMPRAS")).isOne();
+    }
+
+    @Test
+    void otraCuentaNoPuedeConsultarNiRepetirElRegistroAunqueTengaElMismoRol() throws Exception {
+        abrir();
+        long productoId = producto(18, 5);
+        var dto = solicitud(productoId, "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 18));
+        String llave = clave();
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        for (var peticion : List.of(get(API + "ventas/confirmacion"),
+                post(API + "ventas").contentType(MediaType.APPLICATION_JSON).content(dto.toString()))) {
+            rechazarOtraCuenta(peticion, llave);
+        }
+        mvc.perform(get(API + "ventas/" + venta.path("id").asLong()).with(otroOperador()))
+                .andExpect(status().isOk());
+        assertThat(stock(productoId)).isEqualByComparingTo("4");
+        dinero(leer("cajas/abierta"), "esperado", "118");
+    }
+
+    @Test
+    void lasClavesDeEstadoCobroYAnulacionTambienPertenecenAlOperador() throws Exception {
+        abrir();
+        long productoId = producto(18, 5);
+        var pedido = enviar(post(API + "ventas"), solicitud(productoId, "AL_ENTREGAR"), 201, clave());
+        long id = pedido.path("id").asLong();
+        String ruta = API + "ventas/" + id;
+        var preparo = nodo().put("estado", "EN_PREPARACION");
+        String preparar = clave();
+        enviar(patch(ruta + "/estado"), preparo, 200, preparar);
+        rechazarOtraCuenta(patch(ruta + "/estado")
+                .contentType(MediaType.APPLICATION_JSON).content(preparo.toString()), preparar);
+        estado(id, "LISTO", 200);
+        estado(id, "ENTREGADO", 200);
+
+        var pago = nodo();
+        pagos(pago, pago("EFECTIVO", 18));
+        String cobrar = clave();
+        var ticket = enviar(post(ruta + "/cobro"), pago, 200, cobrar);
+        assertThat(enviar(post(ruta + "/cobro"), pago, 200, cobrar)).isEqualTo(ticket);
+        rechazarOtraCuenta(post(ruta + "/cobro")
+                .contentType(MediaType.APPLICATION_JSON).content(pago.toString()), cobrar);
+        String anular = clave();
+        var razon = motivo();
+        enviar(post(ruta + "/anulacion"), razon, 200, anular);
+        rechazarOtraCuenta(post(ruta + "/anulacion")
+                .contentType(MediaType.APPLICATION_JSON).content(razon.toString()), anular);
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        assertThat(stock(productoId)).isEqualByComparingTo("5");
+    }
+
+    @Test
+    void unaClaveHistoricaSinCuentaNoSeAtribuyeAlPrimerUsuarioQueLaConsulta() throws Exception {
+        abrir();
+        String llave = clave();
+        var dto = solicitud(producto(18, 5), "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 18));
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        db.update("update SOLICITUD_POS set OPERACION='REGISTRAR' where CLAVE=?", llave);
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.venta").doesNotExist());
+        enviar(post(API + "ventas"), dto, 409, llave);
+        assertThat(leer("ventas/" + venta.path("id").asLong()).get("ticket")).isEqualTo(venta.get("ticket"));
+        dinero(leer("cajas/abierta"), "esperado", "118");
+    }
+
+    private RequestPostProcessor otroOperador() {
+        return jwt().jwt(j -> j.subject("segundo-operador").claim("uid", 2L).claim("rol", "ADMIN"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    }
+
+    private void rechazarOtraCuenta(MockHttpServletRequestBuilder peticion, String llave)
+            throws Exception {
+        mvc.perform(peticion.with(otroOperador()).header("Idempotency-Key", llave))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("CLAVE_REUTILIZADA"))
+                .andExpect(jsonPath("$.venta").doesNotExist())
+                .andExpect(jsonPath("$.ticket").doesNotExist());
+    }
+
+    @Test
+    void unPedidoAlEntregarTambienSeRecuperaSinRepetirLaReserva() throws Exception {
+        abrir();
+        String llave = clave();
+        long productoId = producto(18, 1);
+        var dto = solicitud(productoId, "AL_ENTREGAR");
+        var pedido = enviar(post(API + "ventas"), dto, 201, llave);
+        var despues = conteos();
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.venta.id").value(pedido.get("id").asLong()))
+                .andExpect(jsonPath("$.venta.estadoCobro").value("PENDIENTE"));
+        assertThat(enviar(post(API + "ventas"), dto, 201, llave)).isEqualTo(pedido);
+        assertThat(conteos()).isEqualTo(despues);
+        dinero(leer("cajas/abierta"), "esperado", "100");
     }
 
     @Test

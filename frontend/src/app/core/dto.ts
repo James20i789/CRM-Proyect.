@@ -439,6 +439,10 @@ export interface VentaRequestDTO {
   pagos: VentaPagoRequestDTO[];
 }
 
+export type ConfirmacionVentaResponseDTO =
+  | { registrada: false; venta: null }
+  | { registrada: true; venta: VentaResponseDTO };
+
 export interface VentaResponseDTO {
   id: number;
   cajaId: number;

@@ -2,6 +2,8 @@ package com.jamesrios.crm.service.pos;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jamesrios.crm.dto.response.pos.ConfirmacionVentaResponseDTO;
+import com.jamesrios.crm.dto.response.pos.VentaResponseDTO;
 import com.jamesrios.crm.exception.*;
 import com.jamesrios.crm.repository.NegocioConfigRepository;
 
@@ -11,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.*;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 @Service
@@ -24,6 +27,47 @@ public class ComandoPosService {
         this.negocios = negocios;
         this.jdbc = jdbc;
         this.json = json;
+    }
+
+    // El UID de Oracle es estable al renovar el JWT. El nombre de usuario puede cambiar.
+    public static String registroVenta(long usuarioId) {
+        return "REGISTRAR/" + usuarioId;
+    }
+
+    @Transactional(readOnly = true)
+    public ConfirmacionVentaResponseDTO confirmacionVenta(String clave, long usuarioId) {
+        var registro = buscar(clave, registroVenta(usuarioId));
+        if (registro.isEmpty()) {
+            return new ConfirmacionVentaResponseDTO(false, null);
+        }
+        return new ConfirmacionVentaResponseDTO(true, leer(registro.get(), VentaResponseDTO.class));
+    }
+
+    private Optional<Registro> buscar(String clave, String operacion) {
+        return jdbc.query(
+                        "select OPERACION,HUELLA,RESPUESTA from SOLICITUD_POS where CLAVE=?",
+                        (fila, indice) -> {
+                            if (!operacion.equals(fila.getString("OPERACION"))) {
+                                throw claveReutilizada();
+                            }
+                            return new Registro(fila.getString("HUELLA"), fila.getString("RESPUESTA"));
+                        },
+                        clave)
+                .stream()
+                .findFirst();
+    }
+
+    private ConflictoNegocioException claveReutilizada() {
+        return new ConflictoNegocioException(
+                "CLAVE_REUTILIZADA", "La clave identifica otra solicitud.");
+    }
+
+    private <T> T leer(Registro registro, Class<T> tipo) {
+        try {
+            return json.readValue(registro.respuesta(), tipo);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("No se pudo recuperar la respuesta del POS.", ex);
+        }
     }
 
     // Una sola caja por negocio. La fila estable también serializa aperturas y reintentos
@@ -43,18 +87,12 @@ public class ComandoPosService {
                             .formatHex(
                                     MessageDigest.getInstance("SHA-256")
                                             .digest(json.writeValueAsBytes(entrada)));
-            var previos =
-                    jdbc.query(
-                            "select OPERACION,HUELLA,RESPUESTA from SOLICITUD_POS where CLAVE=?",
-                            (r, i) -> new Registro(r.getString(1), r.getString(2), r.getString(3)),
-                            clave);
-            if (!previos.isEmpty()) {
-                var previo = previos.getFirst();
-                if (!previo.operacion().equals(operacion) || !previo.huella().equals(huella)) {
-                    throw new ConflictoNegocioException(
-                            "CLAVE_REUTILIZADA", "La clave identifica otra solicitud.");
+            var previo = buscar(clave, operacion);
+            if (previo.isPresent()) {
+                if (!previo.get().huella().equals(huella)) {
+                    throw claveReutilizada();
                 }
-                return json.readValue(previo.respuesta(), tipo);
+                return leer(previo.get(), tipo);
             }
             T respuesta = accion.get();
             String contenido = json.writeValueAsString(respuesta);
@@ -79,5 +117,5 @@ public class ComandoPosService {
         }
     }
 
-    private record Registro(String operacion, String huella, String respuesta) {}
+    private record Registro(String huella, String respuesta) {}
 }

@@ -125,6 +125,20 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void confirmacionExigeClaveYUnFalloDeOracleNoSignificaQueFalteElTicket() throws Exception {
+        String ruta = "/api/v1/ventas/confirmacion";
+        mvc.perform(get(ruta)).andExpect(status().isBadRequest());
+        mvc.perform(get(ruta).header("Idempotency-Key", "x".repeat(65)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(ruta).header("Idempotency-Key", "intento"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.codigo").value("ORACLE_NO_DISPONIBLE"))
+                .andExpect(jsonPath("$.registrada").doesNotExist());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/ventas/confirmacion'].get.responses['409']").exists());
+    }
+
+    @Test
     void rechazaCamposDesconocidos() throws Exception {
         mvc.perform(put(CONFIG).contentType(MediaType.APPLICATION_JSON).content("{\"id\":2}"))
                 .andExpect(status().isBadRequest())
