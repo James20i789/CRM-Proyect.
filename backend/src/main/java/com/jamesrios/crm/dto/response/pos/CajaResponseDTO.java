@@ -12,4 +12,5 @@ public record CajaResponseDTO(
         BigDecimal montoInicial,
         BigDecimal esperado,
         BigDecimal contado,
-        BigDecimal diferencia) {}
+        BigDecimal diferencia,
+        Long revisionLibro) {}

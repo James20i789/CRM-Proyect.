@@ -2,7 +2,9 @@ package com.jamesrios.crm.service.pos;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jamesrios.crm.dto.response.pos.ConfirmacionMovimientoResponseDTO;
 import com.jamesrios.crm.dto.response.pos.ConfirmacionVentaResponseDTO;
+import com.jamesrios.crm.dto.response.pos.MovimientoCajaResponseDTO;
 import com.jamesrios.crm.dto.response.pos.VentaResponseDTO;
 import com.jamesrios.crm.exception.*;
 import com.jamesrios.crm.repository.NegocioConfigRepository;
@@ -32,6 +34,20 @@ public class ComandoPosService {
     // El UID de Oracle es estable al renovar el JWT. El nombre de usuario puede cambiar.
     public static String registroVenta(long usuarioId) {
         return "REGISTRAR/" + usuarioId;
+    }
+
+    public static String movimientoManual(long usuarioId) {
+        return "MANUAL/" + usuarioId;
+    }
+
+    @Transactional(readOnly = true)
+    public ConfirmacionMovimientoResponseDTO confirmacionMovimiento(String clave, long usuarioId) {
+        var registro = buscar(clave, movimientoManual(usuarioId));
+        if (registro.isEmpty()) {
+            return new ConfirmacionMovimientoResponseDTO(false, null);
+        }
+        return new ConfirmacionMovimientoResponseDTO(
+                true, leer(registro.get(), MovimientoCajaResponseDTO.class));
     }
 
     @Transactional(readOnly = true)

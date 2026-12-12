@@ -59,7 +59,9 @@ class RecuperacionVenta(unittest.TestCase):
     def cerrar_caja(self):
         caja = self.leer(f"cajas/{self.caja_id}")
         if caja["estado"] == "ABIERTA":
-            self.crear(f"cajas/{self.caja_id}/cierre", {"contado": caja["esperado"]})
+            self.crear(f"cajas/{self.caja_id}/cierre", {
+                "contado": caja["esperado"], "revisionLibro": caja["revisionLibro"],
+            })
 
     def boton(self, nombre):
         return self.pagina.get_by_role("button", name=nombre, exact=True)

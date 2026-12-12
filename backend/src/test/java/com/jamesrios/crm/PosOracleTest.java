@@ -225,6 +225,8 @@ class PosOracleTest extends ClaveJwtPrueba {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("CLAVE_REUTILIZADA"))
                 .andExpect(jsonPath("$.venta").doesNotExist())
+                .andExpect(jsonPath("$.movimiento").doesNotExist())
+                .andExpect(jsonPath("$.motivo").doesNotExist())
                 .andExpect(jsonPath("$.ticket").doesNotExist());
     }
 
@@ -668,12 +670,91 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void movimientoRepetidoSoloRecuperaElAsientoDeLaMismaCuentaYCaja() throws Exception {
+        abrir();
+        String confirmar = API + "cajas/movimientos/confirmacion";
+        String ruta = API + "cajas/" + caja + "/movimientos";
+        String llave = clave();
+        var dto = nodo().put("tipo", "INGRESO").put("importe", 10).put("motivo", "Cambio");
+        mvc.perform(get(confirmar).header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrado").value(false))
+                .andExpect(jsonPath("$.movimiento").isEmpty());
+        var movimiento = enviar(post(ruta), dto, 201, llave);
+        var despues = conteos();
+        var respuesta = mvc.perform(get(confirmar).header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(jsonPath("$.registrado").value(true))
+                .andReturn().getResponse();
+        assertThat(json.readTree(respuesta.getContentAsByteArray()).get("movimiento")).isEqualTo(movimiento);
+        assertThat(enviar(post(ruta), dto, 201, llave)).isEqualTo(movimiento);
+        rechazarOtraCuenta(get(confirmar), llave);
+        rechazarOtraCuenta(post(ruta).contentType(MediaType.APPLICATION_JSON).content(dto.toString()), llave);
+        enviar(post(ruta), dto.deepCopy().put("importe", 12), 409, llave);
+        enviar(post(API + "cajas/" + (caja + 1) + "/movimientos"), dto, 409, llave);
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isConflict());
+        assertThat(conteos()).isEqualTo(despues);
+        assertThat(revision()).isOne();
+        dinero(leer("cajas/abierta"), "esperado", "110");
+        cerrar(110, 200);
+        mvc.perform(get(confirmar).header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movimiento.cajaId").value(caja));
+        assertThat(enviar(post(ruta), dto, 409, clave()).path("codigo").asText()).isEqualTo("CAJA_CERRADA");
+        assertThat(leer("cajas/" + caja + "/movimientos").get("items").size()).isOne();
+    }
+
+    @Test
+    void elArqueoCaducaAunqueDosMovimientosSeCompensen() throws Exception {
+        abrir();
+        String ruta = API + "cajas/" + caja + "/cierre";
+        var dto = nodo().put("contado", 100).put("revisionLibro", revision());
+        movimiento("INGRESO", 12);
+        movimiento("EGRESO", 12);
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        var antes = conteos();
+        assertThat(enviar(post(ruta), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("LIBRO_MODIFICADO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(cierresEnBitacora()).isZero();
+        assertThat(revision()).isEqualTo(2);
+        dto.put("revisionLibro", revision());
+        String llave = clave();
+        var cierre = enviar(post(ruta), dto, 200, llave);
+        dinero(cierre, "diferencia", "0");
+        assertThat(enviar(post(ruta), dto, 200, llave)).isEqualTo(cierre);
+        rechazarOtraCuenta(post(ruta).contentType(MediaType.APPLICATION_JSON).content(dto.toString()), llave);
+        assertThat(cierresEnBitacora()).isOne();
+    }
+
+    @Test
+    void unPagoConTarjetaCambiaLaRevisionSinCambiarElEfectivo() throws Exception {
+        abrir();
+        long inicial = revision();
+        var dto = solicitud(producto(18, 1), "INMEDIATO");
+        pagos(dto, pago("TARJETA", 18));
+        enviar(post(API + "ventas"), dto, 201, clave());
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        var rechazo = enviar(post(API + "cajas/" + caja + "/cierre"),
+                nodo().put("contado", 100).put("revisionLibro", inicial), 409, clave());
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("LIBRO_MODIFICADO");
+        dinero(cerrar(100, 200), "diferencia", "0");
+    }
+
+    private long cierresEnBitacora() {
+        return numero("select count(*) from BITACORA_EVENTO where EVENTO='CIERRE_CAJA' and REGISTRO_ID=?", caja);
+    }
+
+    @Test
     void cierreYAnulacionConcurrentesDejanUnArqueoConciliado() throws Exception {
         abrir();
         long productoId = producto(118, 1);
         var dto = solicitud(productoId, "INMEDIATO");
         pagos(dto, pago("EFECTIVO", 118));
         long pedidoId = enviar(post(API + "ventas"), dto, 201, clave()).path("id").asLong();
+        var conteo = nodo().put("contado", 218).put("revisionLibro", revision());
         var inicio = new CyclicBarrier(2);
         int estado;
         try (var hilos = Executors.newFixedThreadPool(2)) {
@@ -681,7 +762,11 @@ class PosOracleTest extends ClaveJwtPrueba {
                     hilos.submit(
                             () -> {
                                 inicio.await(5, TimeUnit.SECONDS);
-                                return cerrar(100, 200);
+                                return mvc.perform(post(API + "cajas/" + caja + "/cierre")
+                                                .header("Idempotency-Key", clave())
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(conteo.toString()))
+                                        .andReturn().getResponse();
                             });
             var anulacion =
                     hilos.submit(
@@ -696,11 +781,21 @@ class PosOracleTest extends ClaveJwtPrueba {
                                         .getResponse()
                                         .getStatus();
                             });
-            var arqueo = cierre.get(15, TimeUnit.SECONDS);
+            var respuesta = cierre.get(15, TimeUnit.SECONDS);
+            var arqueo = json.readTree(respuesta.getContentAsByteArray());
             estado = anulacion.get(15, TimeUnit.SECONDS);
             assertThat(estado).isIn(200, 409);
+            if (estado == 200) {
+                assertThat(respuesta.getStatus()).isEqualTo(409);
+                assertThat(arqueo.path("codigo").asText()).isEqualTo("LIBRO_MODIFICADO");
+                assertThat(cierresEnBitacora()).isZero();
+                arqueo = cerrar(100, 200);
+            } else {
+                assertThat(respuesta.getStatus()).isEqualTo(200);
+            }
             dinero(arqueo, "esperado", estado == 200 ? "100" : "218");
-            dinero(arqueo, "diferencia", estado == 200 ? "0" : "-118");
+            dinero(arqueo, "diferencia", "0");
+            assertThat(cierresEnBitacora()).isOne();
         }
         assertThat(stock(productoId)).isEqualByComparingTo(estado == 200 ? "1" : "0");
         assertThat(metrica("NUM_COMPRAS")).isEqualByComparingTo(estado == 200 ? "0" : "1");
@@ -734,10 +829,14 @@ class PosOracleTest extends ClaveJwtPrueba {
                         .asLong();
     }
 
+    private long revision() throws Exception {
+        return leer("cajas/abierta").get("revisionLibro").longValue();
+    }
+
     private JsonNode cerrar(int contado, int status) throws Exception {
         return enviar(
                 post(API + "cajas/" + caja + "/cierre"),
-                nodo().put("contado", contado),
+                nodo().put("contado", contado).put("revisionLibro", revision()),
                 status,
                 clave());
     }

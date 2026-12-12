@@ -36,6 +36,7 @@ export interface CajaAperturaRequestDTO {
 
 export interface CajaCierreRequestDTO {
   contado: number;
+  revisionLibro: number;
 }
 
 export interface CajaResponseDTO {
@@ -48,6 +49,7 @@ export interface CajaResponseDTO {
   esperado: number;
   contado: number | null;
   diferencia: number | null;
+  revisionLibro: number | null;
 }
 
 export interface CategoriaRequestDTO {
@@ -221,6 +223,10 @@ export interface ModificadorVentaResponseDTO {
   id: number;
   nombre: string;
 }
+
+export type ConfirmacionMovimientoResponseDTO =
+  | { registrado: false; movimiento: null }
+  | { registrado: true; movimiento: MovimientoCajaResponseDTO };
 
 export interface MovimientoCajaRequestDTO {
   tipo: 'INGRESO' | 'EGRESO';

@@ -23,13 +23,19 @@ public class CajaLibroRepository {
         this.identidad = identidad;
     }
 
-    public BigDecimal netoEfectivo(long caja) {
+    public record ResumenLibro(long revision, BigDecimal netoEfectivo) {}
+
+    // Cada asiento se añade al libro. Una reversión agrega otra fila, incluso si el neto vuelve a cero.
+    public ResumenLibro resumen(long caja) {
         return jdbc.queryForObject(
                 """
-                select nvl(sum(case when TIPO in ('EGRESO','REVERSO') then -IMPORTE else IMPORTE end),0)
-                from MOV_CAJA where CAJA_ID=? and METODO='EFECTIVO'
+                select count(*) as REVISION,
+                       nvl(sum(case when METODO <> 'EFECTIVO' then 0
+                                    when TIPO in ('EGRESO','REVERSO') then -IMPORTE
+                                    else IMPORTE end), 0) as NETO
+                from MOV_CAJA where CAJA_ID=?
                 """,
-                BigDecimal.class,
+                (fila, indice) -> new ResumenLibro(fila.getLong("REVISION"), fila.getBigDecimal("NETO")),
                 caja);
     }
 

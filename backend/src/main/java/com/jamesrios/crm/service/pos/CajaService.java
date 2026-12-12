@@ -46,11 +46,17 @@ public class CajaService {
     @Transactional
     public ArqueoResponseDTO cerrar(long id, CajaCierreRequestDTO dto) {
         Caja caja = bloquearAbierta(id);
+        var resumen = libro.resumen(id);
+        if (dto.revisionLibro() != resumen.revision()) {
+            throw new ConflictoNegocioException(
+                    "LIBRO_MODIFICADO",
+                    "El libro de caja cambió. Revisa los movimientos y vuelve a contar el efectivo.");
+        }
         if (libro.tienePendientes(id)) {
             throw new ConflictoNegocioException(
                     "PEDIDOS_PENDIENTES", "Resuelva los pedidos pendientes de cobro.");
         }
-        BigDecimal esperado = caja.getMontoInicial().add(libro.netoEfectivo(id));
+        BigDecimal esperado = caja.getMontoInicial().add(resumen.netoEfectivo());
         comprobarImporte(esperado);
         comprobarImporte(dto.contado().subtract(esperado));
         caja.cerrar(esperado, dto.contado());
@@ -101,10 +107,10 @@ public class CajaService {
     }
 
     private CajaResponseDTO respuesta(Caja c) {
-        BigDecimal esperado =
-                c.getCierre() == null
-                        ? c.getMontoInicial().add(libro.netoEfectivo(c.getId()))
-                        : c.getEsperado();
+        var resumen = c.getCierre() == null ? libro.resumen(c.getId()) : null;
+        BigDecimal esperado = resumen == null
+                ? c.getEsperado()
+                : c.getMontoInicial().add(resumen.netoEfectivo());
         return new CajaResponseDTO(
                 c.getId(),
                 c.getEstado(),
@@ -114,6 +120,7 @@ public class CajaService {
                 c.getMontoInicial(),
                 esperado,
                 c.getContado(),
-                c.getDiferencia());
+                c.getDiferencia(),
+                resumen == null ? null : resumen.revision());
     }
 }

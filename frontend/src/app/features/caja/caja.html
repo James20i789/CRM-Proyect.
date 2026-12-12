@@ -3,26 +3,59 @@
     <h1>Caja y arqueo</h1>
     <p>Apertura, movimientos de efectivo y cierre de caja.</p>
   </div>
-  <div class="acciones">
-    @if (abierta) {
-      <button class="btn" (click)="iniciar('cierre')">Cerrar caja</button
-      ><button class="btn primario" (click)="iniciar('movimiento')">
-        <app-icono nombre="mas" /> Registrar movimiento
-      </button>
-    } @else {
-      <button class="btn primario" (click)="iniciar('apertura')" [disabled]="cargando()">
-        <app-icono nombre="caja" /> Abrir caja
-      </button>
-    }
-  </div>
+  @if (revision === 'normal' && disponible && !guardando()) {
+    <div class="acciones">
+      @if (abierta; as activa) {
+        @if (activa.id === id) {
+          <button class="btn" (click)="iniciar('cierre')">Cerrar caja</button>
+          <button class="btn primario" (click)="iniciar('movimiento')">
+            <app-icono nombre="mas" /> Registrar movimiento
+          </button>
+        } @else {
+          <button class="btn" (click)="id = activa.id; actualizar()">Ver caja abierta #{{ activa.id }}</button>
+        }
+      } @else {
+        <button class="btn primario" (click)="iniciar('apertura')">
+          <app-icono nombre="caja" /> Abrir caja
+        </button>
+      }
+    </div>
+  }
 </div>
 <app-estado
   [error]="modal ? '' : error()"
   [aviso]="aviso()"
   [cargando]="cargando()"
-  [reintento]="true"
+  [reintento]="revision === 'normal' && !disponible"
   (reintentar)="actualizar()"
 />
+@if (revision !== 'normal') {
+  <section class="panel revision" aria-live="polite">
+    <h2>Movimiento pendiente de verificación</h2>
+    @if (guardando()) {
+      <p>Comprobando el asiento en la caja original…</p>
+    } @else if (revision === 'consultar') {
+      <p>Verifica si el movimiento se registró antes de volver a ingresar o retirar efectivo.</p>
+      <button class="btn primario" (click)="verificar()">Verificar movimiento</button>
+    } @else if (revision === 'reintentar' && pendiente) {
+      <p>El movimiento aún no figura en el libro de la caja #{{ pendiente.cajaId }}.</p>
+      <div class="resumen">
+        <strong>{{ etiqueta(pendiente.solicitud.tipo) }} · {{ negocio.moneda(pendiente.solicitud.importe, abierta?.moneda) }}</strong>
+        <span>{{ pendiente.solicitud.motivo }}</span>
+      </div>
+      <div class="acciones">
+        <button class="btn" (click)="verificar()">Volver a consultar</button>
+        <button class="btn primario" (click)="reintentar()">Reintentar el mismo movimiento</button>
+      </div>
+    } @else {
+      <p>El reenvío está bloqueado. Comprueba el libro de la caja original antes de continuar.</p>
+      <div class="acciones">
+        <button class="btn" (click)="verificar()">Volver a consultar</button>
+        <button class="btn" (click)="terminarRevision()" [disabled]="!disponible">Ya revisé el libro</button>
+      </div>
+    }
+  </section>
+}
 @if (seleccion; as c) {
   <div class="pila">
     <section class="panel">
@@ -32,7 +65,8 @@
           <span class="etiqueta" [class.aviso]="c.estado === 'CERRADA'">{{ etiqueta(c.estado) }}</span>
         </div>
         <label
-          >Consultar caja<select aria-label="Consultar caja" [(ngModel)]="id" (ngModelChange)="actualizar()">
+          >Consultar caja<select aria-label="Consultar caja" [(ngModel)]="id" (ngModelChange)="actualizar()"
+            [disabled]="guardando() || cargando() || revision === 'reintentar'">
             @for (h of cajas; track h.id) {
               <option [ngValue]="h.id">#{{ h.id }} · {{ negocio.fecha(h.apertura, true) }}</option>
             }
@@ -96,7 +130,7 @@
       </div>
     </section>
   </div>
-} @else if (!cargando() && !error()) {
+} @else if (revision === 'normal' && disponible) {
   <section class="panel vacio">Abre la primera caja para registrar ventas y movimientos.</section>
 }
 @if (modal) {
@@ -140,14 +174,15 @@
             </div>
             <div>
               <span>Diferencia</span
-              ><b>{{ !f.valid || importe === null ? '—' : negocio.moneda(importe - c.esperado, c.moneda) }}</b>
+              ><b>{{ !f.valid ? '—' : negocio.moneda(diferencia, c.moneda) }}</b>
             </div>
           </div>
         }
       </div>
       <div class="pie">
         <button type="button" class="btn" (click)="modal = ''" [disabled]="guardando()">Cancelar</button
-        ><button class="btn primario" [disabled]="f.invalid || guardando()">
+        ><button class="btn primario"
+          [disabled]="f.invalid || guardando() || (modal === 'movimiento' && !motivo.trim())">
           {{
             modal === 'cierre'
               ? 'Confirmar cierre'

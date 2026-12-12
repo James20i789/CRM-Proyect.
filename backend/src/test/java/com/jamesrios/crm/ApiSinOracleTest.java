@@ -139,6 +139,33 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void confirmacionManualExigeClaveYNoConfundeIndisponibilidadConAusencia() throws Exception {
+        String ruta = "/api/v1/cajas/movimientos/confirmacion";
+        mvc.perform(get(ruta)).andExpect(status().isBadRequest());
+        mvc.perform(get(ruta).header("Idempotency-Key", "x".repeat(65)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(ruta).header("Idempotency-Key", "movimiento"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.registrado").doesNotExist());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/cajas/movimientos/confirmacion'].get.responses['409']").exists());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"contado\":100}",
+        "{\"contado\":100,\"revisionLibro\":-1}",
+        "{\"contado\":100,\"revisionLibro\":1.5}"
+    })
+    void rechazaCierreSinRevisionValida(String cuerpo) throws Exception {
+        mvc.perform(post("/api/v1/cajas/1/cierre")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", "cierre")
+                        .content(cuerpo))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rechazaCamposDesconocidos() throws Exception {
         mvc.perform(put(CONFIG).contentType(MediaType.APPLICATION_JSON).content("{\"id\":2}"))
                 .andExpect(status().isBadRequest())

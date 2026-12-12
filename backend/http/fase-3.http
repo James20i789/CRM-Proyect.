@@ -41,6 +41,11 @@ Idempotency-Key: {{lote}}-manual
 
 {"tipo":"INGRESO","importe":5,"motivo":"Aporte para cambio"}
 
+### Verificar el movimiento con la misma cuenta y clave
+GET {{baseUrl}}/cajas/movimientos/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-manual
+
 ### Cobro inmediato mixto
 # @name ventaF3
 POST {{baseUrl}}/ventas
@@ -116,13 +121,18 @@ Authorization: Bearer {{$processEnv CRM_TOKEN}}
 GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/movimientos
 Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
-### Arqueo y cierre
+### Iniciar arqueo antes de contar el efectivo
+# @name arqueoF3
+GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Cerrar con la revisión original. Ante 409 LIBRO_MODIFICADO revisar y contar de nuevo.
 POST {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}/cierre
 Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
 Idempotency-Key: {{lote}}-cierre
 
-{"contado":105}
+{"contado":105,"revisionLibro":{{arqueoF3.response.body.$.revisionLibro}}}
 
 ### Caja cerrada
 GET {{baseUrl}}/cajas/{{cajaF3.response.body.$.id}}

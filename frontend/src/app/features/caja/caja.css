@@ -1,0 +1,24 @@
+.saldos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.saldo {
+  font: 700 27px var(--display);
+  margin-top: 5px;
+}
+.revision {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin-bottom: 16px;
+  border-left: 4px solid var(--verde);
+}
+.resumen {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  background: var(--menta);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}

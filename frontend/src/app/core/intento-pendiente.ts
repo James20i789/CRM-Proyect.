@@ -1,12 +1,5 @@
-import { inject, Injectable } from '@angular/core';
-import { AuthService } from '../../core/auth';
-import { VentaRequestDTO } from '../../core/dto';
-
-export interface BorradorVenta {
-  solicitud: VentaRequestDTO;
-  total: number;
-  moneda: string;
-}
+import { HttpErrorResponse } from '@angular/common/http';
+import { AuthService } from './auth';
 
 interface IntentoGuardado {
   clave: string;
@@ -14,17 +7,28 @@ interface IntentoGuardado {
   cifrado: number[];
 }
 
-// Un solo intento sin resolver por cuenta y pestaña. La consulta solo necesita la clave.
-@Injectable()
-export class IntentoVenta {
-  private readonly auth = inject(AuthService);
-  private readonly espacio = 'agora.venta.' + this.auth.cuenta()?.id;
+export function rechazoConfirmado(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && !!error.error?.traceId &&
+    [400, 404, 409].includes(error.status) && error.error.codigo !== 'CLAVE_REUTILIZADA';
+}
+
+// Un intento por operación, cuenta y pestaña. Se conserva el formato de ventas de F11.
+export class IntentoPendiente<T> {
+  private readonly espacio: string;
+  private readonly dominio: string;
   private readonly texto = new TextEncoder();
+
+  constructor(private readonly auth: AuthService, operacion: 'venta' | 'movimiento') {
+    const cuenta = auth.cuenta();
+    if (!cuenta) throw new Error('Inicia sesión para revisar el intento.');
+    this.espacio = 'agora.' + operacion + '.' + cuenta.id;
+    this.dominio = operacion === 'venta' ? 'agora/pos/borrador/v1/' : 'agora/caja/borrador/v1/';
+  }
 
   private leer(): IntentoGuardado | null {
     const guardado = sessionStorage.getItem(this.espacio);
     if (guardado === null) return null;
-    const error = new Error('No se pudo identificar el intento. Revisa las ventas de la caja.');
+    const error = new Error('No se pudo identificar el intento. Revisa el libro de caja.');
     let intento: IntentoGuardado;
     try {
       intento = JSON.parse(guardado);
@@ -45,14 +49,14 @@ export class IntentoVenta {
   // La sesión permite descifrar el borrador tras una recarga. No se guarda otra copia del JWT.
   private async llave() {
     const token = this.auth.vigente();
-    if (!token) throw new Error('Inicia sesión para revisar la venta.');
-    const material = this.texto.encode('agora/pos/borrador/v1/' + token);
+    if (!token) throw new Error('Inicia sesión para revisar la operación.');
+    const material = this.texto.encode(this.dominio + token);
     const hash = await crypto.subtle.digest('SHA-256', material);
     return crypto.subtle.importKey('raw', hash, 'AES-GCM', false, ['encrypt', 'decrypt']);
   }
 
-  async guardar(borrador: BorradorVenta): Promise<string> {
-    if (!crypto.subtle) throw new Error('El POS necesita HTTPS o localhost para proteger la venta.');
+  async guardar(borrador: T): Promise<string> {
+    if (!crypto.subtle) throw new Error('Se necesita HTTPS o localhost para proteger la operación.');
     const clave = crypto.randomUUID();
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const cifrado = await crypto.subtle.encrypt(
@@ -61,16 +65,16 @@ export class IntentoVenta {
       this.texto.encode(JSON.stringify(borrador)),
     );
     const intento: IntentoGuardado = { clave, iv: [...iv], cifrado: [...new Uint8Array(cifrado)] };
-    if (this.clave()) throw new Error('Hay una venta por verificar en esta pestaña.');
+    if (this.clave()) throw new Error('Hay una operación por verificar en esta pestaña.');
     try {
       sessionStorage.setItem(this.espacio, JSON.stringify(intento));
     } catch {
-      throw new Error('No se pudo guardar el intento en esta pestaña. La venta no se envió.');
+      throw new Error('No se pudo guardar el intento en esta pestaña. La operación no se envió.');
     }
     return clave;
   }
 
-  async borrador(clave: string): Promise<BorradorVenta | null> {
+  async borrador(clave: string): Promise<T | null> {
     const intento = this.leer();
     if (intento?.clave !== clave) return null;
     try {

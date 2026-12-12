@@ -12,7 +12,13 @@ import { Dialogo } from '../../shared/dialogo';
 import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
 import { AuthService } from '../../core/auth';
-import { BorradorVenta, IntentoVenta } from './intento-venta';
+import { IntentoPendiente, rechazoConfirmado } from '../../core/intento-pendiente';
+
+interface BorradorVenta {
+  solicitud: D.VentaRequestDTO;
+  total: number;
+  moneda: string;
+}
 
 interface Articulo {
   id: number;
@@ -29,7 +35,6 @@ interface Linea {
   nota: string;
 }
 @Component({
-  providers: [IntentoVenta],
   imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales],
   templateUrl: './pos.html',
   styleUrl: './pos.css',
@@ -57,7 +62,7 @@ export class Pos extends Vista implements OnInit {
   pagando = false;
   resultado?: D.VentaResponseDTO;
   listo = false;
-  private readonly intento = inject(IntentoVenta);
+  private readonly intento = new IntentoPendiente<BorradorVenta>(this.auth, 'venta');
   private readonly vida = inject(DestroyRef);
   revision: 'normal' | 'consultar' | 'reintentar' | 'sinBorrador' | 'conflicto' = 'consultar';
   borrador: (BorradorVenta & { clave: string }) | null = null;
@@ -265,12 +270,7 @@ export class Pos extends Vista implements OnInit {
       venta = await this.api.vender(solicitud, clave);
     } catch (error) {
       if (this.vida.destroyed) return;
-      if (
-        error instanceof HttpErrorResponse &&
-        error.error?.traceId &&
-        [400, 404, 409].includes(error.status) &&
-        error.error.codigo !== 'CLAVE_REUTILIZADA'
-      ) {
+      if (rechazoConfirmado(error)) {
         // Rechazo confirmado por la API. El operador puede corregir los datos.
         this.intento.finalizar(clave);
         this.borrador = null;

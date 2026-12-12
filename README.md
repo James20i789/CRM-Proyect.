@@ -15,6 +15,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F9 · Credenciales | Bóveda local cifrada, claves de prueba individuales y revisión previa al commit | Disponible |
 | F10 · Validación | Precisión decimal en formularios, lectura estricta de JSON y pruebas de cobro | Disponible |
 | F11 · Recuperación de ventas | Consulta en Oracle tras un corte, reintento con la clave original y protección por cuenta | Disponible |
+| F12 · Integridad de caja | Recuperación de ingresos y egresos, revisión del libro y control de cierres concurrentes | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -80,7 +81,8 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 |---|---|
 | `POST /cajas`, `GET /cajas`, `GET /cajas/abierta`, `GET /cajas/{id}` | Abrir una única caja por negocio y consultar saldo o cierre. La caja conserva su moneda. |
 | `POST /cajas/{id}/movimientos`, `GET /cajas/{id}/movimientos` | Registrar ingresos/egresos manuales de efectivo con motivo y consultar el libro por medio de pago. |
-| `POST /cajas/{id}/cierre` | Enviar el efectivo contado. El sistema guarda esperado, contado y diferencia. Hay que resolver los pedidos pendientes de cobro antes de cerrar. |
+| `GET /cajas/movimientos/confirmacion` | Consultar el resultado de un movimiento manual con su cabecera `Idempotency-Key`. Devuelve `registrado` y `movimiento`. |
+| `POST /cajas/{id}/cierre` | Enviar `contado` y `revisionLibro` de la caja original. El sistema guarda esperado, contado y diferencia. Hay que resolver los pedidos pendientes de cobro antes de cerrar. |
 | `POST /ventas`, `GET /ventas`, `GET /ventas/{id}` | Registrar o consultar una operación por su ID de pedido. Para cada línea envía un `productoId` o un `comboId`, cantidad y, opcionalmente, nota e IDs de modificadores. El servidor obtiene los precios del catálogo. |
 | `GET /ventas/confirmacion` | Consultar en Oracle el resultado de `POST /ventas` con la misma cabecera `Idempotency-Key`. Devuelve `registrada` y `venta`. Admite tanto el cobro inmediato como el registro de pedidos para cobrar al entregar. |
 | `PATCH /ventas/{id}/estado`, `POST /ventas/{id}/cobro` | Avanzar el servicio y cobrar el pedido entregado. Cada pago lleva `metodo` y `recibido`. |
@@ -92,6 +94,31 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 **Servicio y cocina.** Con comanda habilitada, el recorrido es `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Con la comanda desactivada se permite la entrega directa. `estadoServicio` y `estadoCobro` permiten preparar un pedido ya pagado. La dirección de delivery se congela a partir de la petición o de la ficha del cliente.
 
 **Importes y fidelización.** El servidor redondea cada línea a dos decimales con `HALF_UP`. Del bruto resta el descuento manual y el valor del canje. El subtotal es el total dividido entre `1 + tasa/100`, redondeado a dos decimales. El impuesto es la diferencia. Por cada tramo completo de **subtotal sin impuesto después de descuentos** se gana un punto. Un ticket cubierto al 100 % se cierra con una lista vacía de pagos, conserva el canje y deja el cajón intacto.
+
+#### Cierre con movimientos simultáneos
+
+1. Al pulsar **Cerrar caja**, Angular actualiza el libro y conserva la revisión de la caja abierta. Para una integración REST, consulta `GET /api/v1/cajas/abierta` antes de contar. Guarda el `id` y la `revisionLibro` de esa respuesta.
+2. Cuenta el efectivo. Si la revisión era 3 y contaste 106, envía `{"contado":106,"revisionLibro":3}` a `POST /api/v1/cajas/{id}/cierre` con una clave nueva.
+3. Si se registró otro asiento durante el conteo, la API responde `409 LIBRO_MODIFICADO`. La caja permanece abierta y la bitácora conserva únicamente cierres confirmados. Angular descarta el conteo anterior y actualiza el libro. Revisa los movimientos, vuelve a contar y confirma con una nueva clave.
+
+Oracle calcula el efectivo y la revisión en una consulta. La revisión cuenta todos los asientos de la caja, incluidos pagos electrónicos y reversos. Por ejemplo, un ingreso de 10 seguido de un egreso de 10 deja el saldo intacto y aumenta la revisión en dos. El servidor comprueba la revisión con la caja bloqueada dentro de la transacción de cierre. Un arqueo vigente puede registrar una diferencia real.
+
+El libro del POS se amplía con cada operación. Las anulaciones añaden contrasientos. La revisión depende de esta regla y no detecta ediciones directas de importes en SQL Developer. En cajas cerradas, `revisionLibro` vale `null` y se muestran los saldos históricos.
+
+#### Si se corta la conexión al registrar un ingreso o egreso
+
+Conserva la pestaña. Pulsa **Verificar movimiento** o recarga Caja. La consulta usa la clave original y lee la respuesta guardada en Oracle.
+
+| Resultado | Acción del cajero |
+|---|---|
+| `registrado: true` | Comprueba el número de asiento y la caja que muestra **Movimiento recuperado**. El registro sigue disponible después del cierre. |
+| `registrado: false` y caja original abierta | Revisa el tipo, importe y motivo. **Reintentar el mismo movimiento** conserva la caja, los datos y la clave originales. El envío requiere confirmación manual. |
+| Sin respuesta o `503` | Vuelve a consultar cuando regrese la conexión. El reenvío permanece bloqueado. |
+| Caja original cerrada, borrador ilegible o clave en conflicto | Revisa el libro original antes de descartar el intento local. El sistema impide trasladarlo a otra caja. |
+
+Las cuentas con rol `ADMIN` o `CAJERO` conservan sus permisos de lectura del libro. La recuperación por clave corresponde exclusivamente a la cuenta del registro. Otra cuenta autorizada para Caja recibe `409` sin los datos de la operación. Los reintentos de apertura y cierre también están vinculados a su autor. La recuperación en el navegador cubre ingresos y egresos manuales. Caja y Ventas guardan borradores separados por cuenta y pestaña, con el mismo mecanismo de cifrado descrito a continuación.
+
+**Actualización desde Fase 11.** Despliega la SPA y la API juntas. Actualiza las integraciones que envían cierres. Una revisión ausente, negativa o fraccionaria produce `400`. Resuelve los intentos de caja pendientes antes del despliegue. Las claves de caja anteriores carecen de una vinculación verificable con la cuenta y su reutilización devuelve `409`. El historial sigue disponible. Se reutilizan `MOV_CAJA` y `SOLICITUD_POS` sin migraciones.
 
 #### Si se corta la conexión al registrar una venta
 
@@ -266,6 +293,8 @@ python -m unittest discover -s e2e -v
 Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `CRM_E2E_CLAVE`. Si Chromium ya está instalado, `CRM_E2E_CHROMIUM` acepta la ruta de su ejecutable. El test de directorio filtra 21 clientes de prueba, cambia de página y da de baja sus registros al terminar. El test de ventas inicia sesión, abre con 100, registra al cliente y verifica que el POS reutilice el catálogo y lo actualice al editar un producto. Cobra 118 con tarjeta y efectivo, comprueba el vuelto de 12, consulta el perfil 360° y los reportes y cierra con 138 y diferencia cero.
 
 Las [pruebas de recuperación del POS](frontend/e2e/test_recuperacion_venta.py) usan una caja y un producto independientes por caso. Chromium corta la red antes de enviar la venta o después de recibir la confirmación del servidor. En ambos recorridos se verifica un único movimiento de 18, efectivo esperado de 118 y stock de 4 sobre 5 unidades iniciales. Un tercer caso cambia de sesión antes del reintento y verifica que la caja siga en 100 y el stock en 5. Cada prueba cierra su caja al terminar.
+
+Las [pruebas de Caja](frontend/e2e/test_caja.py) cortan la comunicación antes y después del registro, verifican el cambio de turno y simulan cierres antes del reintento. También comprueban que los asientos anteriores al conteo se incorporen al saldo inicial del arqueo y que un nuevo asiento durante el conteo obligue a repetirlo.
 
 ## Respaldo y recuperación de Oracle
 

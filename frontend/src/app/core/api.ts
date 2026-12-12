@@ -189,8 +189,19 @@ export class Api {
   cerrar(id: number, c: D.CajaCierreRequestDTO) {
     return this.comando<D.ArqueoResponseDTO>('cajas/' + id + '/cierre', c);
   }
-  movimiento(id: number, c: D.MovimientoCajaRequestDTO) {
-    return this.comando<D.MovimientoCajaResponseDTO>('cajas/' + id + '/movimientos', c);
+  movimiento(id: number, cuerpo: D.MovimientoCajaRequestDTO, clave: string) {
+    return firstValueFrom(
+      this.http.post<D.MovimientoCajaResponseDTO>(this.base + 'cajas/' + id + '/movimientos', cuerpo, {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    );
+  }
+  confirmacionMovimiento(clave: string) {
+    return firstValueFrom(
+      this.http.get<D.ConfirmacionMovimientoResponseDTO>(this.base + 'cajas/movimientos/confirmacion', {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    );
   }
   // El POS guarda la clave antes de transmitir, para conservarla al recargar la pestaña.
   vender(cuerpo: D.VentaRequestDTO, clave: string) {
