@@ -1,0 +1,35 @@
+title = "Secretos de CRM y POS"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "crm-credencial-literal"
+description = "Secreto del CRM asignado directamente"
+regex = '''(?i)\b(?:ORACLE_PASSWORD|JWT_SECRET_BASE64|REDIS_PASSWORD|CRM_CLAVE|CRM_E2E_CLAVE|CRM_TOKEN|SPRING_DATASOURCE_PASSWORD|SPRING_DATA_REDIS_PASSWORD)\b["']?[ \t]*[:=][ \t]*["']?([^\s"'$}{,;]+)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+description = "Expresiones que generan valores aleatorios en memoria durante las pruebas"
+condition = "AND"
+paths = ['''^operaciones/secretos/test_boveda\.py$''']
+regexTarget = "match"
+regexes = ['''[:=]\s*(?:secrets\.token_urlsafe\(\d+\)|base64\.b64encode\(secrets\.token_bytes\(\d+\)\)\.decode\(\))\)*$''']
+
+[[rules]]
+id = "crm-spring-literal"
+description = "Valor literal en las propiedades protegidas de Spring"
+path = '''(?i)(?:^|/)application[^/]*\.ya?ml$'''
+regex = '''(?im)^[ \t]*(?:password|jwt-clave)[ \t]*:[ \t]*["']?([^\s$"'#][^\s"'#]*)'''
+secretGroup = 1
+
+[[rules]]
+id = "crm-spring-valor-por-defecto"
+description = "Secreto predeterminado en un parámetro del entorno"
+regex = '''(?i)\$\{(?:ORACLE_PASSWORD|JWT_SECRET_BASE64|REDIS_PASSWORD|CRM_CLAVE|CRM_E2E_CLAVE|CRM_TOKEN):([^}\s]+)\}'''
+secretGroup = 1
+
+[[rules]]
+id = "crm-bcrypt"
+description = "Hash de una cuenta que debe permanecer fuera del repositorio"
+regex = '''\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}'''

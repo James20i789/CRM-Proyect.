@@ -12,6 +12,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F6 · U2.S4–S6 | Autenticación JWT, BCrypt, rutas protegidas y permisos por rol | Disponible |
 | F7 · U3 | Paginación Oracle, Redis, auditoría, pruebas E2E y despliegue | Disponible |
 | F8 · Operación | Respaldo lógico, restauración en otro esquema y conciliación del CRM | Disponible |
+| F9 · Credenciales | Bóveda local cifrada, claves de prueba individuales y revisión previa al commit | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -26,8 +27,8 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 5. Ejecuta con **F5** `database/oracle/fase-4/01_consultas.sql` una vez para añadir los umbrales RFM y el índice de fecha de cobro a la instalación de Fase 3.
 6. Ejecuta con **F5** `database/oracle/fase-6/01_seguridad.sql` una vez. Este script crea las tablas de identidad y los cuatro roles. Para habilitar cuentas de prueba, sigue las instrucciones de acceso de esta página.
 7. Ejecuta con **F5** `database/oracle/fase-7/01_auditoria_cache.sql` una vez. Detén las escrituras durante la migración. En una base existente, realiza una copia de seguridad antes del DDL y verifica que todos los triggers queden válidos.
-8. Proporciona las variables del siguiente cuadro al proceso del backend. La contraseña puede inyectarse desde el gestor de secretos del entorno.
-9. Desde `backend/`, ejecuta `mvn clean verify` y luego `java -jar target/crm-0.1.0.jar`. El puerto predeterminado es 8080.
+8. Elige entre la [bóveda local de KeePassXC](operaciones/secretos/README.md) y el gestor de secretos de tu entorno. Ambos usan las mismas variables de Spring.
+9. Desde `backend/`, ejecuta `mvn clean verify`. Para iniciar con una bóveda preparada, vuelve a la raíz y ejecuta `python operaciones/secretos/boveda.py backend`. Si el entorno ya proporciona los secretos, ejecuta `java -jar target/crm-0.1.0.jar` desde `backend/`. El puerto predeterminado es 8080.
 
 | Variable | Uso |
 |---|---|
@@ -35,7 +36,7 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 | `ORACLE_USER` | Usuario propietario del esquema preparado |
 | `ORACLE_PASSWORD` | Contraseña del usuario, inyectada en ejecución |
 | `SPRING_PROFILES_ACTIVE` | `dev` por defecto. Permite iniciar la API con la instancia apagada. `prod` exige la conexión y valida el esquema al arrancar. |
-| `JWT_SECRET_BASE64` | Clave aleatoria Base64 de al menos 32 bytes, compartida por las instancias de la API. Genera una con `openssl rand -base64 32` e inyéctala desde tu gestor de secretos. |
+| `JWT_SECRET_BASE64` | Clave aleatoria de al menos 32 bytes codificada en Base64 y compartida por las instancias de la API. La opción `crear --generar-jwt` la guarda dentro de una bóveda nueva. |
 | `JWT_TTL_MINUTES` | Duración del token en minutos. Predeterminado 30, rango 1–1440. |
 | `REDIS_HOST`, `REDIS_PORT` | Dirección de Redis accesible desde el backend. Valores locales por defecto: `localhost` y `6379`. |
 | `REDIS_USER`, `REDIS_PASSWORD`, `REDIS_TLS` | Usuario ACL, secreto y TLS según el servicio. El entorno local permite Redis sin autenticación en loopback. |
@@ -154,6 +155,8 @@ Ejecuta `npm run build` para generar la distribución en `frontend/dist/crm/brow
 
 ## Acceso y permisos
 
+Para una instalación de pruebas nueva, la opción [`crear --demo`](operaciones/secretos/README.md) guarda las cuatro contraseñas aleatorias y sus hashes BCrypt en `.privado/credenciales.kdbx`. Abre ese archivo local con KeePassXC. En SQL Developer introduce solo cada campo `BCrypt`. GitHub recibe el código de la herramienta y las instrucciones. La bóveda se queda en tu equipo.
+
 Cada usuario activo tiene un rol en Oracle. Para probar la SPA en un esquema de desarrollo, genera cuatro contraseñas distintas y sus hashes BCrypt de coste 12. Con Apache `htpasswd -nBC 12 demo` introduces cada contraseña en el terminal de forma interactiva. Copia únicamente el hash situado después de `demo:`. En SQL Developer, ejecuta con **F5** la semilla opcional y pega los hashes en el orden solicitado. Una segunda ejecución conserva las cuentas existentes. [Semilla de usuarios demo](database/oracle/03_security_seed.sql)
 
 | Cuenta de prueba | Funciones |
@@ -239,6 +242,8 @@ La Fase 8 permite restaurar el CRM en un esquema limpio y contrastar tickets, ca
 | `database/oracle/` | DDL inicial, semilla y migraciones de catálogo, caja, ventas y reglas de segmentación |
 | `backend/` | API REST por capas, perfiles, colección HTTP y pruebas JUnit/MockMvc |
 | `frontend/` | SPA Angular. `core/` contiene los contratos y servicios, `shared/` los controles comunes, `layout/` la navegación y `features/` las pantallas, bajo `src/app/`. |
+| `operaciones/recuperacion/` | Respaldo de Oracle, restauración y conciliación de consultas REST |
+| `operaciones/secretos/` | Creación y verificación de la bóveda local, arranque del backend y pruebas de protección de Git |
 
 ## Autor
 

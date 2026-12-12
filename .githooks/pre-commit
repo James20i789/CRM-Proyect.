@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+# También se comprueba el índice cuando se ha usado git add -f.
+if ! git diff --cached --quiet --no-renames --diff-filter=ACMT -- \
+    ':(glob,icase)**/.privado/**' ':(glob,icase)**/.env' ':(glob,icase)**/.env.*' \
+    ':(icase)*.kdbx*' ':(icase)*.keyx' ':(icase)*.key' ':(icase)*.pem' \
+    ':(icase)*.p12' ':(icase)*.pfx' ':(icase)*.jks' ':(icase)*.sso' \
+    ':(icase)*.ora' ':(icase)*.dmp*' ':(icase)*.log' \
+    ':(glob,icase)**/manifiesto.json' ':(glob,icase)**/api.json'; then
+    echo 'Commit bloqueado. Retira del índice los archivos privados, registros o respaldos.' >&2
+    exit 1
+fi
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo 'Falta Gitleaks en PATH. Consulta operaciones/secretos/README.md.' >&2
+    exit 1
+fi
+exec gitleaks git --config .gitleaks.toml --staged --pre-commit --redact=100 --no-banner .

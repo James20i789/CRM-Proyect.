@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:oracle:thin:@//127.0.0.1:1/INACCESIBLE",
-        "spring.datasource.username=prueba", "spring.datasource.password=prueba",
+        "spring.datasource.username=prueba", "spring.datasource.password=${random.uuid}",
         "spring.datasource.hikari.connection-timeout=400"
 })
 @org.springframework.context.annotation.Import(PeticionesAdmin.class)
