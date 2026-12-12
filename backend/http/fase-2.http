@@ -91,7 +91,7 @@ Authorization: Bearer {{$processEnv CRM_TOKEN}}
 GET {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
 Authorization: Bearer {{$processEnv CRM_TOKEN}}
 
-### Reemplazar producto
+### Editar la ficha del producto sin sobrescribir el stock
 PUT {{baseUrl}}/productos/{{altaProducto.response.body.$.id}}
 Authorization: Bearer {{$processEnv CRM_TOKEN}}
 Content-Type: application/json
@@ -101,7 +101,6 @@ Content-Type: application/json
   "categoriaId": {{altaCategoria.response.body.$.id}},
   "precioFinal": 8.5,
   "controlaStock": true,
-  "stockActual": 2,
   "stockMinimo": 2
 }
 

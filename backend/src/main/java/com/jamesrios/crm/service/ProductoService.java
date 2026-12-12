@@ -3,6 +3,7 @@ package com.jamesrios.crm.service;
 import com.jamesrios.crm.dto.request.consulta.*;
 import com.jamesrios.crm.dto.response.consulta.*;
 import com.jamesrios.crm.dto.request.ProductoRequestDTO;
+import com.jamesrios.crm.dto.request.ProductoEdicionRequestDTO;
 import com.jamesrios.crm.dto.response.ListaProductoResponseDTO;
 import com.jamesrios.crm.dto.response.ProductoResponseDTO;
 import com.jamesrios.crm.entity.Producto;
@@ -50,16 +51,16 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponseDTO crear(ProductoRequestDTO dto) {
-        var registro = new Producto();
-        aplicar(registro, dto);
+        var registro = new Producto(dto.stockActual());
+        aplicar(registro, new ProductoEdicionRequestDTO(dto.nombre(), dto.categoriaId(),
+                dto.precioFinal(), dto.controlaStock(), dto.stockMinimo()));
         return mapper.respuesta(registros.saveAndFlush(registro));
     }
 
     @Transactional
-    public ProductoResponseDTO reemplazar(long id, ProductoRequestDTO dto) {
+    public ProductoResponseDTO reemplazar(long id, ProductoEdicionRequestDTO dto) {
         var registro = registros.bloquearActivo(id, "producto");
-        var reservado = reservas.reservado(id);
-        if (reservado.signum() > 0 && (!dto.controlaStock() || dto.stockActual().compareTo(reservado) < 0)) {
+        if (!dto.controlaStock() && reservas.reservado(id).signum() > 0) {
             throw new ConflictoNegocioException("STOCK_RESERVADO", "El pedido pendiente necesita este stock.");
         }
         aplicar(registro, dto);
@@ -79,10 +80,9 @@ public class ProductoService {
         registro.desactivar();
     }
 
-    private void aplicar(Producto registro, ProductoRequestDTO dto) {
+    private void aplicar(Producto registro, ProductoEdicionRequestDTO dto) {
         registro.nombrar(dto.nombre());
         var categoria = categorias.bloquearActivo(dto.categoriaId(), "categoría");
-        registro.configurar(categoria, dto.precioFinal(), dto.controlaStock(), dto.stockActual(),
-                dto.stockMinimo());
+        registro.configurar(categoria, dto.precioFinal(), dto.controlaStock(), dto.stockMinimo());
     }
 }

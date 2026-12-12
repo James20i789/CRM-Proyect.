@@ -1,6 +1,7 @@
 package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.request.ProductoRequestDTO;
+import com.jamesrios.crm.dto.request.ProductoEdicionRequestDTO;
 import com.jamesrios.crm.dto.response.ProductoResponseDTO;
 import com.jamesrios.crm.dto.request.consulta.*;
 import com.jamesrios.crm.dto.response.consulta.*;
@@ -48,7 +49,9 @@ public class ProductoController {
     }
 
     @PutMapping("/{id}")
-    public ProductoResponseDTO reemplazar(@PathVariable @Positive long id, @Valid @RequestBody ProductoRequestDTO dto) {
+    @Operation(summary = "Actualizar la ficha sin modificar las existencias físicas")
+    public ProductoResponseDTO reemplazar(@PathVariable @Positive long id,
+            @Valid @RequestBody ProductoEdicionRequestDTO dto) {
         return servicio.reemplazar(id, dto);
     }
 

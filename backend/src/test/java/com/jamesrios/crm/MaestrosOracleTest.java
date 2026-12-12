@@ -68,6 +68,7 @@ class MaestrosOracleTest extends ClaveJwtPrueba {
         assertThat(listado(recurso)).contains(id);
 
         dto.put("nombre", prefijo + "Editado");
+        if (recurso.equals("productos")) dto.remove("stockActual");
         ejecutar(conDto(put(ruta), dto), 200);
         assertThat(ejecutar(get(ruta), 200).path("nombre").asText()).isEqualTo(prefijo + "Editado");
         ejecutar(delete(ruta), 204);
@@ -124,9 +125,11 @@ class MaestrosOracleTest extends ClaveJwtPrueba {
         assertThat(p.path("categoriaNombre").asText()).isEqualTo(prefijo + "Categoria");
         assertThat(p.has("categoria")).isFalse();
         dto.put("controlaStock", false);
-        assertThat(ejecutar(conDto(put(ruta), dto), 200).path("stockBajo").asBoolean()).isFalse();
+        var edicion = dto.deepCopy();
+        edicion.remove("stockActual");
+        assertThat(ejecutar(conDto(put(ruta), edicion), 200).path("stockBajo").asBoolean()).isFalse();
         dto.put("categoriaId", AUSENTE);
-        comprobarError(conDto(put(ruta), dto), 404, "RECURSO_AUSENTE");
+        comprobarError(conDto(put(ruta), edicion.put("categoriaId", AUSENTE)), 404, "RECURSO_AUSENTE");
         comprobarError(conDto(post(API + "productos"), dto), 404, "RECURSO_AUSENTE");
         comprobarError(delete(API + "categorias/" + cat), 409, "CATEGORIA_EN_USO");
         dto.put("categoriaId", cat).put("precioFinal", -1);

@@ -93,7 +93,35 @@ export class Api {
   readonly modificadores = this.recurso<D.ModificadorRequestDTO, D.ModificadorResponseDTO>(
     'modificadores',
   );
-  readonly productos = this.recurso<D.ProductoRequestDTO, D.ProductoResponseDTO>('productos');
+  readonly productos = {
+    crear: (dto: D.ProductoRequestDTO) =>
+      firstValueFrom(this.http.post<D.ProductoResponseDTO>(this.base + 'productos', dto))
+        .finally(() => this.invalidar()),
+    editar: (id: number, dto: D.ProductoEdicionRequestDTO) =>
+      firstValueFrom(this.http.put<D.ProductoResponseDTO>(this.base + 'productos/' + id, dto))
+        .finally(() => this.invalidar()),
+    baja: (id: number) =>
+      firstValueFrom(this.http.delete<void>(this.base + 'productos/' + id)).finally(() => this.invalidar()),
+  };
+  inventario(id: number, pagina: number, tamano: number) {
+    return this.leer<D.InventarioResponseDTO>('productos/' + id + '/ajustes', { pagina, tamano });
+  }
+  ajustarStock(id: number, cuerpo: D.AjusteStockRequestDTO, clave: string) {
+    return firstValueFrom(
+      this.http.post<D.AjusteStockResponseDTO>(this.base + 'productos/' + id + '/ajustes', cuerpo, {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    ).finally(() => this.invalidar());
+  }
+  async confirmacionAjuste(clave: string) {
+    const respuesta = await firstValueFrom(
+      this.http.get<D.ConfirmacionAjusteResponseDTO>(this.base + 'productos/ajustes/confirmacion', {
+        headers: { 'Idempotency-Key': clave },
+      }),
+    );
+    if (respuesta.registrado) this.invalidar();
+    return respuesta;
+  }
   readonly combos = this.recurso<D.ComboRequestDTO, D.ComboResponseDTO>('combos');
   readonly clientes = this.recurso<D.ClienteRequestDTO, D.ClienteResponseDTO>('clientes');
 

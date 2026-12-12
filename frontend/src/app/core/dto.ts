@@ -313,14 +313,47 @@ export interface PeriodoVentasResponseDTO {
   importeAnulado: number;
 }
 
-export interface ProductoRequestDTO {
+export interface ProductoEdicionRequestDTO {
   nombre: string;
   categoriaId: number;
   precioFinal: number;
   controlaStock: boolean;
-  stockActual: number;
   stockMinimo: number;
 }
+
+export interface ProductoRequestDTO extends ProductoEdicionRequestDTO {
+  stockActual: number;
+}
+
+export interface AjusteStockRequestDTO {
+  tipo: 'ENTRADA' | 'SALIDA';
+  cantidad: number;
+  motivo: string;
+}
+
+export interface AjusteStockResponseDTO extends AjusteStockRequestDTO {
+  id: number;
+  productoId: number;
+  stockAnterior: number;
+  stockPosterior: number;
+  creadoPor: string;
+  fechaCreacion: string;
+}
+
+export interface InventarioResponseDTO {
+  productoId: number;
+  nombre: string;
+  activo: boolean;
+  controlaStock: boolean;
+  stockActual: number;
+  reservado: number;
+  disponible: number;
+  ajustes: Pagina<AjusteStockResponseDTO>;
+}
+
+export type ConfirmacionAjusteResponseDTO =
+  | { registrado: false; ajuste: null }
+  | { registrado: true; ajuste: AjusteStockResponseDTO };
 
 export interface ProductoResponseDTO {
   id: number;

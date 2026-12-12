@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges } from '@angular/core';
+import { Component, Input, OnChanges, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import * as D from '../../core/dto';
 import { Dialogo } from '../../shared/dialogo';
@@ -6,6 +6,7 @@ import { Icono } from '../../shared/icono';
 import { EstadoVista } from '../../shared/estado';
 import { Decimales } from '../../shared/decimales';
 import { Paginador, VistaPaginada } from '../../shared/paginador';
+import { Inventario } from './inventario';
 
 type Tipo = 'categorias' | 'productos' | 'combos' | 'modificadores';
 type Fila = D.CategoriaResponseDTO | D.ProductoResponseDTO | D.ComboResponseDTO;
@@ -16,11 +17,12 @@ const textos = {
   modificadores: ['Modificadores', 'Modificador', 'Indicaciones disponibles para cada línea de venta.'],
 };
 @Component({
-  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista, Decimales],
+  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista, Decimales, Inventario],
   templateUrl: './catalogo.html',
   styleUrl: './catalogo.css',
 })
 export class Catalogo extends VistaPaginada implements OnChanges {
+  @ViewChild(Inventario) inventario?: Inventario;
   @Input({ required: true }) tipo: Tipo = 'categorias';
   filas: Fila[] = [];
   categorias: D.CategoriaResponseDTO[] = [];
@@ -114,14 +116,15 @@ export class Catalogo extends VistaPaginada implements OnChanges {
       if (this.tipo === 'productos') {
         if (!this.categoriaId || this.precio == null || this.stock == null || this.minimo == null)
           throw Error('Completa la categoría, el precio y las existencias.');
-        await this.api.productos.guardar(this.id, {
+        const ficha: D.ProductoEdicionRequestDTO = {
           nombre,
           categoriaId: this.categoriaId,
           precioFinal: this.precio,
           controlaStock: this.controla,
-          stockActual: this.stock,
           stockMinimo: this.minimo,
-        });
+        };
+        if (this.id === null) await this.api.productos.crear({ ...ficha, stockActual: this.stock });
+        else await this.api.productos.editar(this.id, ficha);
       } else if (this.tipo === 'combos') {
         if (!this.recetaValida || this.precio == null)
           throw Error('Selecciona productos distintos y cantidades positivas.');

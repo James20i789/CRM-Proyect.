@@ -170,6 +170,23 @@ class SeguridadOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void ajustesEHistorialSonExclusivosDeAdministracion() throws Exception {
+        String ruta = API + "productos/1/ajustes";
+        String confirmar = API + "productos/ajustes/confirmacion";
+        String llave = UUID.randomUUID().toString();
+        mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
+        for (var rol : List.of(Codigo.COCINA, Codigo.MESERO_VENDEDOR, Codigo.CAJERO)) {
+            String token = bearer(rol);
+            denegado(get(ruta), token);
+            denegado(post(ruta).header("Idempotency-Key", llave), token);
+            denegado(get(confirmar).header("Idempotency-Key", llave), token);
+        }
+        mvc.perform(get(confirmar).header("Idempotency-Key", llave)
+                        .header("Authorization", bearer(Codigo.ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrado").value(false));
+    }
+
+    @Test
     void confirmacionDeMovimientoSoloParaRolesDeCaja() throws Exception {
         String ruta = API + "cajas/movimientos/confirmacion";
         String llave = UUID.randomUUID().toString();

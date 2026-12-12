@@ -28,12 +28,19 @@ public class Producto extends MaestroActivo {
     @Column(name = "STOCK_MINIMO", precision = 12, scale = 3, nullable = false)
     private BigDecimal stockMinimo;
 
+    protected Producto() {
+        // Constructor para JPA.
+    }
+
+    public Producto(BigDecimal stockInicial) {
+        this.stockActual = stockInicial;
+    }
+
     public void configurar(Categoria categoria, BigDecimal precioFinal, boolean controlaStock,
-                           BigDecimal stockActual, BigDecimal stockMinimo) {
+                           BigDecimal stockMinimo) {
         this.categoria = categoria;
         this.precioFinal = precioFinal;
         this.controlaStock = controlaStock;
-        this.stockActual = stockActual;
         this.stockMinimo = stockMinimo;
     }
 

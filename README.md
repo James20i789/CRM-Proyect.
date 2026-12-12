@@ -16,6 +16,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F10 · Validación | Precisión decimal en formularios, lectura estricta de JSON y pruebas de cobro | Disponible |
 | F11 · Recuperación de ventas | Consulta en Oracle tras un corte, reintento con la clave original y protección por cuenta | Disponible |
 | F12 · Integridad de caja | Recuperación de ingresos y egresos, revisión del libro y control de cierres concurrentes | Disponible |
+| F13 · Inventario | Entradas y salidas justificadas, reservas protegidas e historial paginado por producto | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -30,8 +31,9 @@ Se requiere JDK 21, Maven 3.9 y una instancia Oracle 19c, 21c XE o 23ai Free. El
 5. Ejecuta con **F5** `database/oracle/fase-4/01_consultas.sql` una vez para añadir los umbrales RFM y el índice de fecha de cobro a la instalación de Fase 3.
 6. Ejecuta con **F5** `database/oracle/fase-6/01_seguridad.sql` una vez. Este script crea las tablas de identidad y los cuatro roles. Para habilitar cuentas de prueba, sigue las instrucciones de acceso de esta página.
 7. Ejecuta con **F5** `database/oracle/fase-7/01_auditoria_cache.sql` una vez. Detén las escrituras durante la migración. En una base existente, realiza una copia de seguridad antes del DDL y verifica que todos los triggers queden válidos.
-8. Elige entre la [bóveda local de KeePassXC](operaciones/secretos/README.md) y el gestor de secretos de tu entorno. Ambos usan las mismas variables de Spring.
-9. Desde `backend/`, ejecuta `mvn clean verify`. Para iniciar con una bóveda preparada, vuelve a la raíz y ejecuta `python operaciones/secretos/boveda.py backend`. Si el entorno ya proporciona los secretos, ejecuta `java -jar target/crm-0.1.0.jar` desde `backend/`. El puerto predeterminado es 8080.
+8. Ejecuta con **F5** [01_ajustes_stock.sql](database/oracle/fase-13/01_ajustes_stock.sql) una vez para añadir el historial de ajustes. Si vienes de Fase 12, realiza antes un respaldo con la herramienta de esa versión y aplica únicamente este script. Conserva las existencias actuales y empieza con el historial de ajustes vacío.
+9. Elige entre la [bóveda local de KeePassXC](operaciones/secretos/README.md) y el gestor de secretos de tu entorno. Ambos usan las mismas variables de Spring.
+10. Desde `backend/`, ejecuta `mvn clean verify`. Para iniciar con una bóveda preparada, vuelve a la raíz y ejecuta `python operaciones/secretos/boveda.py backend`. Si el entorno ya proporciona los secretos, ejecuta `java -jar target/crm-0.1.0.jar` desde `backend/`. El puerto predeterminado es 8080.
 
 | Variable | Uso |
 |---|---|
@@ -65,13 +67,33 @@ Todas las colecciones admiten `GET` y `POST`. Cada registro admite `GET`, `PUT` 
 |---|---|
 | `/api/v1/categorias` | Nombre único, independientemente de mayúsculas y espacios exteriores. Una categoría con productos activos devuelve `409` al intentar darla de baja. |
 | `/api/v1/clientes` | Nombre, teléfono opcional único, documento, cumpleaños, dirección y preferencias. El móvil peruano local de nueve dígitos empieza por 9 y se guarda con `+51`. Los internacionales deben incluir `+` y código de país. Se aceptan espacios, guiones y paréntesis de formato. |
-| `/api/v1/productos` | Requiere categoría activa, precio final, bandera de control y cantidades de stock. La respuesta incluye ID y nombre de categoría. `stockBajo` se activa cuando se controla stock y la existencia es menor o igual al mínimo. |
+| `/api/v1/productos` | Requiere categoría activa, precio final, bandera de control y stock mínimo. El alta también exige `stockActual`. La respuesta incluye ID y nombre de categoría. `stockBajo` se activa cuando se controla stock y la existencia es menor o igual al mínimo. |
 | `/api/v1/combos` | Precio propio y al menos una línea con `productoId` y `cantidad` positiva. El PUT reemplaza la receta en una transacción. Un producto repetido devuelve `409`. Un producto inexistente o inactivo devuelve `404`. |
 | `/api/v1/modificadores` | Nombre único normalizado para indicaciones como «sin cremas». |
 
 La baja lógica devuelve `204`. El registro queda fuera de listados, consultas y ediciones. Oracle conserva la fila y reserva los teléfonos y nombres sujetos a unicidad. Para dar de baja un producto de un combo activo, primero actualiza o desactiva el combo. Las referencias nuevas requieren maestros activos.
 
 Las colecciones de ejemplos están en [fase-1.http](backend/http/fase-1.http) y [fase-2.http](backend/http/fase-2.http). Cada petición recibe un `X-Trace-Id`. El JSON de error incluye `codigo`, `mensaje`, `campos`, `ruta`, `fecha` y el mismo `traceId`. La consola emite logs JSON ECS. En `dev`, las entradas de servicio y repositorio permiten seguir la operación con ese identificador. Las trazas de capa registran el método y omiten los valores del DTO. Las colecciones HTTP aceptan el token del cliente REST en la variable de entorno local `CRM_TOKEN`.
+
+### Inventario por producto
+
+**Cambio de contrato desde Fase 12.** En `POST /api/v1/productos` indica las existencias iniciales con `stockActual`. En `PUT /api/v1/productos/{id}` envía solo `nombre`, `categoriaId`, `precioFinal`, `controlaStock` y `stockMinimo`. Incluir `stockActual` en la edición produce `400`. Actualiza los clientes REST al desplegar la API y la SPA. Si se vende una unidad mientras editas el precio, el guardado conserva el descuento de inventario.
+
+Con una cuenta **ADMIN**, abre **Productos → Inventario**. El panel muestra las existencias físicas, las unidades reservadas por pedidos pendientes y las disponibles. Selecciona **Entrada** para recibir mercadería o **Salida** para retirar unidades, indica la cantidad y el motivo y pulsa **Registrar ajuste**. La operación requiere un producto activo con control de stock. Se puede registrar con la caja cerrada y no genera movimientos de dinero.
+
+| Método y ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `GET /productos/{id}/ajustes?pagina=0&tamano=20` | Saldos e historial de ajustes manuales, del más reciente al más antiguo. Admite de 1 a 100 filas y conserva el historial por ID tras la baja. |
+| `POST /productos/{id}/ajustes` | Requiere `Idempotency-Key` y un cuerpo como `{"tipo":"SALIDA","cantidad":0.125,"motivo":"Merma por daño"}`. Acepta `ENTRADA` o `SALIDA`, cantidad positiva de hasta tres decimales y motivo de 1 a 250 caracteres. |
+| `GET /productos/ajustes/confirmacion` | Consulta la misma cabecera con la cuenta original. Devuelve `registrado` y `ajuste`. Reutilizar otra cuenta, producto o contenido al repetir el registro produce `409`. |
+
+**Reservas.** Con 5 unidades físicas y 3 reservadas, la salida máxima es 2. Al retirar 1,125 quedan 3,875 físicas, 3 reservadas y 0,875 disponibles. El servidor bloquea el producto y valida las existencias vigentes. Una salida excesiva, una entrada que supera la capacidad o un intento de deshabilitar el control con reservas devuelve `409`.
+
+**Historial.** Oracle guarda los saldos anterior y posterior, el motivo, la identidad del administrador y la fecha UTC en `AJUSTE_STOCK`. El cambio de existencias, el asiento y la clave se confirman o revierten juntos. Las ventas y anulaciones se consultan en Ventas. Para corregir un ajuste, registra el movimiento inverso con su propio motivo y clave.
+
+**Interrupciones.** Conserva la pestaña y pulsa **Verificar ajuste** o vuelve a abrir Productos. Si Oracle confirmó la operación, la aplicación recupera el registro. Si aún no figura, puedes reenviar el mismo ajuste con su clave original. El borrador cifrado está separado de los de Caja y Ventas. Al cambiar de sesión o perder los datos locales, revisa el historial antes de iniciar otra operación.
+
+La [colección de Fase 13](backend/http/fase-13.http) comprueba el alta, una entrada, la consulta de confirmación, la edición del precio, una salida y la lectura de los dos ajustes.
 
 ### Caja y POS
 
@@ -295,6 +317,8 @@ Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `
 Las [pruebas de recuperación del POS](frontend/e2e/test_recuperacion_venta.py) usan una caja y un producto independientes por caso. Chromium corta la red antes de enviar la venta o después de recibir la confirmación del servidor. En ambos recorridos se verifica un único movimiento de 18, efectivo esperado de 118 y stock de 4 sobre 5 unidades iniciales. Un tercer caso cambia de sesión antes del reintento y verifica que la caja siga en 100 y el stock en 5. Cada prueba cierra su caja al terminar.
 
 Las [pruebas de Caja](frontend/e2e/test_caja.py) cortan la comunicación antes y después del registro, verifican el cambio de turno y simulan cierres antes del reintento. También comprueban que los asientos anteriores al conteo se incorporen al saldo inicial del arqueo y que un nuevo asiento durante el conteo obligue a repetirlo.
+
+Las [pruebas de inventario](frontend/e2e/test_inventario.py) mantienen abierta una ficha durante una venta, validan la cantidad disponible con pedidos reservados y simulan la pérdida de conexión antes y después de guardar un ajuste.
 
 ## Respaldo y recuperación de Oracle
 

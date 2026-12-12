@@ -1,6 +1,10 @@
 # Recuperar el CRM en otro esquema Oracle
 
-Este procedimiento exporta el esquema de la versión `8b674da` con Oracle Data Pump. El resultado es un archivo `.dmp` y un `manifiesto.json` que se guardan fuera de la PDB. Sirve para recuperar los datos y objetos del CRM en otra cuenta Oracle.
+Este procedimiento exporta el esquema de Fase 13 con Oracle Data Pump. El resultado es un archivo `.dmp` y un `manifiesto.json` que se guardan fuera de la PDB. Sirve para recuperar los datos y objetos del CRM en otra cuenta Oracle.
+
+La versión 2 del manifiesto incluye las 28 tablas permanentes, entre ellas `AJUSTE_STOCK`. Los ajustes conservan el operador y la fecha registrados por la aplicación. Las 25 tablas que ya tenían triggers de auditoría conservan sus controles.
+
+Para respaldar un esquema previo a Fase 13, usa el exportador de su versión. El restaurador actual también acepta manifiestos de versión 1 con 27 tablas. Primero concilia la copia en su formato original. Si vas a actualizar la aplicación restaurada a Fase 13, ejecuta [01_ajustes_stock.sql](../../database/oracle/fase-13/01_ajustes_stock.sql) en el destino después de la conciliación y antes de arrancar la nueva API.
 
 ## Preparar el ensayo
 
@@ -47,7 +51,7 @@ Mientras generas la referencia, conserva los mismos datos que respaldaste. El ar
 
 1. Copia **el dump guardado fuera de Oracle** a la ruta física de `CRM_IMPORT` con una cuenta autorizada en el servidor. Conserva la carpeta local del respaldo y su manifiesto.
 2. Configura las tres variables `ORACLE_*` para la cuenta destino. Mantén el nombre del esquema destino distinto del de origen. El programa comprueba que esté vacío y verifica las dos copias del dump antes de importar.
-3. Ejecuta la recuperación. Data Pump aplica `REMAP_SCHEMA`. Después, el verificador compara todas las filas de las 27 tablas persistentes, verifica los triggers y revisa el estado de índices y restricciones. Solo después de conciliar renueva la identidad de la caché Redis del destino.
+3. Ejecuta la recuperación. Data Pump aplica `REMAP_SCHEMA`. Después, el verificador compara todas las filas de las tablas exigidas por la versión del manifiesto, verifica los triggers y revisa el estado de índices y restricciones. Solo después de conciliar renueva la identidad de la caché Redis del destino.
 
 ```sh
 python operaciones/recuperacion/respaldo.py restaurar --directorio CRM_IMPORT --carpeta /respaldos/crm/ensayo-01
@@ -61,6 +65,10 @@ python operaciones/recuperacion/comprobar_api.py comparar --base http://localhos
 ```
 
 Si Data Pump informa errores, conserva el log de su `DIRECTORY`. El programa crea `CONTROL_RESTAURACION` para impedir una segunda importación simultánea. Vuelve a comprobar que el destino esté vacío antes de importar y elimina la tabla de control al completar la conciliación. Una importación fallida puede dejar esa marca y otros objetos creados porque Oracle confirma DDL. Para repetir el ensayo, utiliza un nuevo esquema vacío. La aplicación solo debe apuntar al destino después de que la conciliación finalice correctamente.
+
+## Ensayo del 12 de diciembre de 2026
+
+En la PDB de pruebas de Oracle 23ai Free, se restauraron dos exportaciones en esquemas vacíos distintos. La copia previa a la migración coincidió en las 27 tablas del manifiesto de versión 1. La exportación de Fase 13 coincidió en las 28 tablas de versión 2. La consulta de `AJUSTE_STOCK` en el destino devolvió los seis ajustes del origen, cuatro entradas y dos salidas.
 
 ## Ensayo del 11 de diciembre de 2026
 

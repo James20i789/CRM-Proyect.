@@ -2,6 +2,8 @@ package com.jamesrios.crm.service.pos;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jamesrios.crm.dto.response.AjusteStockResponseDTO;
+import com.jamesrios.crm.dto.response.ConfirmacionAjusteResponseDTO;
 import com.jamesrios.crm.dto.response.pos.ConfirmacionMovimientoResponseDTO;
 import com.jamesrios.crm.dto.response.pos.ConfirmacionVentaResponseDTO;
 import com.jamesrios.crm.dto.response.pos.MovimientoCajaResponseDTO;
@@ -38,6 +40,17 @@ public class ComandoPosService {
 
     public static String movimientoManual(long usuarioId) {
         return "MANUAL/" + usuarioId;
+    }
+
+    public static String ajusteStock(long usuarioId) {
+        return "AJUSTE/" + usuarioId;
+    }
+
+    @Transactional(readOnly = true)
+    public ConfirmacionAjusteResponseDTO confirmacionAjuste(String clave, long usuarioId) {
+        var registro = buscar(clave, ajusteStock(usuarioId));
+        return new ConfirmacionAjusteResponseDTO(registro.isPresent(),
+                registro.map(r -> leer(r, AjusteStockResponseDTO.class)).orElse(null));
     }
 
     @Transactional(readOnly = true)

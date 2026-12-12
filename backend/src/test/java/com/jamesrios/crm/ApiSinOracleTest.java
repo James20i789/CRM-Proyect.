@@ -139,6 +139,25 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void ajustesExigenClaveYValidanCadaDatoAntesDeLaTransaccion() throws Exception {
+        String ruta = "/api/v1/productos/1/ajustes";
+        String valido = """
+                {"tipo":"SALIDA","cantidad":1,"motivo":"Merma"}
+                """;
+        mvc.perform(post(ruta).contentType(MediaType.APPLICATION_JSON).content(valido))
+                .andExpect(status().isBadRequest());
+        for (var invalido : java.util.List.of(valido.replace("Merma", "   "),
+                valido.replace(":1", ":0"), valido.replace(":1", ":1.0001"),
+                valido.replace("SALIDA", "OTRO"))) {
+            mvc.perform(post(ruta).header("Idempotency-Key", "prueba")
+                            .contentType(MediaType.APPLICATION_JSON).content(invalido))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/productos/{id}/ajustes'].post.responses['409']").exists());
+    }
+
+    @Test
     void confirmacionManualExigeClaveYNoConfundeIndisponibilidadConAusencia() throws Exception {
         String ruta = "/api/v1/cajas/movimientos/confirmacion";
         mvc.perform(get(ruta)).andExpect(status().isBadRequest());

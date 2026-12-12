@@ -1,3 +1,6 @@
+@if (tipo === 'productos') {
+  <app-inventario (cambio)="actualizar()" />
+}
 <div class="cab">
   <div>
     <h1>{{ titulos[0] }}</h1>
@@ -78,6 +81,11 @@
               <td>{{ negocio.moneda(f.precioFinal) }}</td>
             }
             <td class="derecha">
+              @if ('categoriaNombre' in f) {
+                <button class="btn" (click)="inventario?.abrir(f.id)" [attr.aria-label]="'Inventario de ' + f.nombre">
+                  Inventario
+                </button>
+              }
               <button class="iconbtn" (click)="editar(f)" [attr.aria-label]="'Editar ' + f.nombre">
                 <app-icono nombre="editar" [tam]="15" />
               </button>
@@ -150,16 +158,14 @@
           @if (tipo === 'productos') {
             <label class="check ancho"
               ><input type="checkbox" name="controla" [(ngModel)]="controla" />Controlar stock</label
-            ><label
-              >Stock actual<input
-                type="number"
-                [appDecimales]="3"
-                max="999999999.999"
-                min="0"
-                name="stock"
-                [(ngModel)]="stock"
-                required /></label
-            ><label
+            >
+            @if (id === null) {
+              <label>Stock actual<input type="number" [appDecimales]="3" max="999999999.999"
+                min="0" name="stock" [(ngModel)]="stock" required /></label>
+            } @else {
+              <p class="sub">Para registrar una entrada o salida, abre Inventario.</p>
+            }
+            <label
               >Stock mínimo<input
                 type="number"
                 [appDecimales]="3"

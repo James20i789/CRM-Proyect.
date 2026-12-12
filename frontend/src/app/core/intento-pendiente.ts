@@ -18,17 +18,18 @@ export class IntentoPendiente<T> {
   private readonly dominio: string;
   private readonly texto = new TextEncoder();
 
-  constructor(private readonly auth: AuthService, operacion: 'venta' | 'movimiento') {
+  constructor(private readonly auth: AuthService, operacion: 'venta' | 'movimiento' | 'ajuste') {
     const cuenta = auth.cuenta();
     if (!cuenta) throw new Error('Inicia sesión para revisar el intento.');
     this.espacio = 'agora.' + operacion + '.' + cuenta.id;
-    this.dominio = operacion === 'venta' ? 'agora/pos/borrador/v1/' : 'agora/caja/borrador/v1/';
+    const modulo = { venta: 'pos', movimiento: 'caja', ajuste: 'inventario' }[operacion];
+    this.dominio = 'agora/' + modulo + '/borrador/v1/';
   }
 
   private leer(): IntentoGuardado | null {
     const guardado = sessionStorage.getItem(this.espacio);
     if (guardado === null) return null;
-    const error = new Error('No se pudo identificar el intento. Revisa el libro de caja.');
+    const error = new Error('No se pudo identificar el intento. Revisa el historial de operaciones.');
     let intento: IntentoGuardado;
     try {
       intento = JSON.parse(guardado);

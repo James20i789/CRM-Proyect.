@@ -22,6 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -38,6 +39,7 @@ class PosOracleTest extends ClaveJwtPrueba {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired InsertOracle insertar;
+    @Autowired TransactionTemplate transacciones;
     final String prefijo = "p3-" + UUID.randomUUID() + "-";
     final List<Long> productos = new ArrayList<>();
     ObjectNode original;
@@ -110,6 +112,7 @@ class PosOracleTest extends ClaveJwtPrueba {
         db.update("delete from COMBO_ITEM where COMBO_ID=?", combo);
         db.update("delete from COMBO where ID=?", combo);
         for (long id : productos) {
+            db.update("delete from AJUSTE_STOCK where PRODUCTO_ID=?", id);
             db.update("delete from PRODUCTO where ID=?", id);
         }
         db.update("delete from CATEGORIA where ID=?", categoria);
@@ -226,6 +229,7 @@ class PosOracleTest extends ClaveJwtPrueba {
                 .andExpect(jsonPath("$.codigo").value("CLAVE_REUTILIZADA"))
                 .andExpect(jsonPath("$.venta").doesNotExist())
                 .andExpect(jsonPath("$.movimiento").doesNotExist())
+                .andExpect(jsonPath("$.ajuste").doesNotExist())
                 .andExpect(jsonPath("$.motivo").doesNotExist())
                 .andExpect(jsonPath("$.ticket").doesNotExist());
     }
@@ -549,9 +553,8 @@ class PosOracleTest extends ClaveJwtPrueba {
                 nodo().put("nombre", prefijo)
                         .put("categoriaId", categoria)
                         .put("precioFinal", 118)
-                        .put("stockActual", 0)
                         .put("stockMinimo", 0)
-                        .put("controlaStock", true);
+                        .put("controlaStock", false);
         assertThat(
                         enviar(put(API + "productos/" + p), fisico, 409, clave())
                                 .path("codigo")
@@ -667,6 +670,147 @@ class PosOracleTest extends ClaveJwtPrueba {
         assertThat(metrica("SALDO_PUNTOS")).isEqualByComparingTo("999999999999");
         assertThat(metrica("TOTAL_GASTADO")).isZero();
         dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void editarUnaFichaAbiertaAntesDeLaVentaConservaElStockVendido() throws Exception {
+        abrir();
+        long p = producto(18, 5);
+        String ruta = API + "productos/" + p;
+        var ficha = nodo().put("nombre", prefijo).put("categoriaId", categoria)
+                .put("precioFinal", 19).put("controlaStock", true).put("stockMinimo", 1);
+        var venta = solicitud(p, "INMEDIATO");
+        pagos(venta, pago("EFECTIVO", 18));
+        enviar(post(API + "ventas"), venta, 201, clave());
+        enviar(put(ruta), ficha.deepCopy().put("stockActual", 5), 400, clave());
+        var resultado = enviar(put(ruta), ficha, 200, clave());
+        dinero(resultado, "stockActual", "4");
+        dinero(resultado, "precioFinal", "19");
+        dinero(leer("cajas/abierta"), "esperado", "118");
+    }
+
+    @Test
+    void entradasYSalidasTienenHistorialPaginadoYReintentosPorCuenta() throws Exception {
+        long p = producto(18, 5);
+        String ruta = API + "productos/" + p + "/ajustes";
+        String confirmar = API + "productos/ajustes/confirmacion";
+        String llave = clave();
+        var dto = ajuste("ENTRADA", "1.125");
+        mvc.perform(get(confirmar).header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrado").value(false));
+        var entrada = enviar(post(ruta), dto, 201, llave);
+        dinero(entrada, "stockAnterior", "5");
+        dinero(entrada, "stockPosterior", "6.125");
+        assertThat(entrada.path("creadoPor").asText()).isEqualTo("operador-prueba");
+        assertThat(entrada.path("fechaCreacion").asText()).isNotBlank();
+        assertThat(enviar(post(ruta), dto, 201, llave)).isEqualTo(entrada);
+        mvc.perform(get(confirmar).header("Idempotency-Key", llave))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ajuste.id").value(entrada.path("id").asLong()));
+        rechazarOtraCuenta(get(confirmar), llave);
+        rechazarOtraCuenta(post(ruta).contentType(MediaType.APPLICATION_JSON).content(dto.toString()), llave);
+        enviar(post(ruta), ajuste("SALIDA", "1.125"), 409, llave);
+        enviar(post(API + "productos/" + (p + 1) + "/ajustes"), dto, 409, llave);
+        var salida = enviar(post(ruta), ajuste("SALIDA", "0.125"), 201, clave());
+        dinero(salida, "stockPosterior", "6");
+        String historial = "productos/" + p + "/ajustes?tamano=1&pagina=";
+        var primera = leer(historial + 0);
+        assertThat(primera.at("/ajustes/total").asLong()).isEqualTo(2);
+        assertThat(primera.at("/ajustes/items/0")).isEqualTo(salida);
+        assertThat(leer(historial + 1).at("/ajustes/items/0")).isEqualTo(entrada);
+        assertThat(stock(p)).isEqualByComparingTo("6");
+    }
+
+    @Test
+    void salidaSoloConsumeLoDisponibleYRespetaElCobroDiferido() throws Exception {
+        abrir();
+        long p = producto(18, 3);
+        String ruta = "productos/" + p + "/ajustes";
+        long pedido = enviar(post(API + "ventas"), solicitud(p, "AL_ENTREGAR"), 201, clave())
+                .path("id").asLong();
+        var inventario = leer(ruta);
+        dinero(inventario, "reservado", "1");
+        dinero(inventario, "disponible", "2");
+        var antes = conteos();
+        var rechazo = enviar(post(API + ruta), ajuste("SALIDA", "2.001"), 409, clave());
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("STOCK_RESERVADO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(p)).isEqualByComparingTo("3");
+        enviar(post(API + ruta), ajuste("SALIDA", "2"), 201, clave());
+        entregar(pedido);
+        var pago = nodo();
+        pagos(pago, pago("EFECTIVO", 18));
+        enviar(post(API + "ventas/" + pedido + "/cobro"), pago, 200, clave());
+        assertThat(stock(p)).isZero();
+        assertThat(leer(ruta).at("/ajustes/total").asLong()).isOne();
+        dinero(leer("cajas/abierta"), "esperado", "118");
+    }
+
+    @Test
+    void limitesDeStockControlYBajaConservanElHistorial() throws Exception {
+        long p = producto(18, 1);
+        String ruta = "productos/" + p + "/ajustes";
+        var antes = conteos();
+        enviar(post(API + ruta), ajuste("SALIDA", "1.001"), 409, clave());
+        enviar(post(API + ruta), ajuste("ENTRADA", "999999999.999"), 409, clave());
+        db.update("update PRODUCTO set CONTROLA_STOCK=0 where ID=?", p);
+        enviar(post(API + ruta), ajuste("ENTRADA", "1"), 409, clave());
+        assertThat(conteos()).isEqualTo(antes);
+        db.update("update PRODUCTO set CONTROLA_STOCK=1 where ID=?", p);
+        enviar(post(API + ruta), ajuste("SALIDA", "1"), 201, clave());
+        mvc.perform(delete(API + "productos/" + p)).andExpect(status().isNoContent());
+        enviar(post(API + ruta), ajuste("ENTRADA", "1"), 404, clave());
+        assertThat(leer(ruta).at("/ajustes/total").asLong()).isOne();
+    }
+
+    @Test
+    void rollbackDelAjusteRevierteExistenciasAsientoYClave() throws Exception {
+        long p = producto(18, 5);
+        String ruta = API + "productos/" + p + "/ajustes";
+        String llave = clave();
+        var dto = ajuste("SALIDA", "1");
+        var antes = conteos();
+        transacciones.executeWithoutResult(tx -> {
+            try {
+                enviar(post(ruta), dto, 201, llave);
+            } catch (Exception ex) {
+                throw new AssertionError("El ajuste debe registrarse antes de revertir", ex);
+            }
+            assertThat(stock(p)).isEqualByComparingTo("4");
+            assertThat(numero("select count(*) from AJUSTE_STOCK where PRODUCTO_ID=?", p)).isOne();
+            assertThat(numero("select count(*) from SOLICITUD_POS where CLAVE=?", llave)).isOne();
+            tx.setRollbackOnly();
+        });
+        assertThat(stock(p)).isEqualByComparingTo("5");
+        assertThat(conteos()).isEqualTo(antes);
+        enviar(post(ruta), dto, 201, llave);
+        assertThat(stock(p)).isEqualByComparingTo("4");
+    }
+
+    @Test
+    void dosSalidasCompitenPorLaUltimaUnidadSinDuplicarAsientos() throws Exception {
+        long p = producto(18, 1);
+        String ruta = API + "productos/" + p + "/ajustes";
+        String dto = ajuste("SALIDA", "1").toString();
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> salida = () -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(ruta).header("Idempotency-Key", clave())
+                                .contentType(MediaType.APPLICATION_JSON).content(dto))
+                        .andReturn().getResponse().getStatus();
+            };
+            var a = hilos.submit(salida);
+            var b = hilos.submit(salida);
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(stock(p)).isZero();
+        assertThat(numero("select count(*) from AJUSTE_STOCK where PRODUCTO_ID=?", p)).isOne();
+    }
+
+    private ObjectNode ajuste(String tipo, String cantidad) {
+        return nodo().put("tipo", tipo).put("cantidad", new BigDecimal(cantidad)).put("motivo", "Revisión");
     }
 
     @Test
@@ -816,7 +960,8 @@ class PosOracleTest extends ClaveJwtPrueba {
                         "MOV_CAJA",
                         "MOV_PUNTOS",
                         "CLIENTE_METRICA",
-                        "SOLICITUD_POS")
+                        "SOLICITUD_POS",
+                        "AJUSTE_STOCK")
                 .stream()
                 .map(t -> numero("select count(*) from " + t))
                 .toList();

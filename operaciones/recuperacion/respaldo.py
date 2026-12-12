@@ -12,12 +12,14 @@ from uuid import uuid4
 
 import oracledb
 
-TABLAS = frozenset("""
+TABLAS_V1 = frozenset("""
 BITACORA_EVENTO CAJA CATEGORIA CLIENTE CLIENTE_METRICA COMBO COMBO_ITEM MESA
 MODIFICADOR MOV_CAJA MOV_PUNTOS NEGOCIO_CONFIG PEDIDO PEDIDO_COMPONENTE PEDIDO_DETALLE
 PEDIDO_DET_MOD PRODUCTO REGLA_CRM REVISION_CACHE ROL SOLICITUD_POS USUARIO VENTA
 VENTA_COMPONENTE VENTA_DETALLE VENTA_DET_MOD VENTA_PAGO
 """.split())
+TABLAS = TABLAS_V1 | {"AJUSTE_STOCK"}
+VERSIONES = {1: TABLAS_V1, 2: TABLAS}
 BLOQUE = 1024 * 1024
 
 
@@ -35,9 +37,9 @@ def valor_json(valor):
     raise TypeError(f"Tipo de columna no previsto: {type(valor).__name__}")
 
 
-def inventario(cur, scn=None, en_restauracion=False):
+def inventario(cur, scn=None, en_restauracion=False, permanentes=TABLAS):
     tablas = dict(cur.execute("select table_name, temporary from user_tables"))
-    esperadas = {**dict.fromkeys(TABLAS, "N"), "ACTOR_TRANSACCION": "Y"}
+    esperadas = {**dict.fromkeys(permanentes, "N"), "ACTOR_TRANSACCION": "Y"}
     if en_restauracion:
         esperadas["CONTROL_RESTAURACION"] = "N"
     if tablas != esperadas:
@@ -46,7 +48,8 @@ def inventario(cur, scn=None, en_restauracion=False):
         select t.trigger_name from user_triggers t join user_objects o
           on o.object_type='TRIGGER' and o.object_name=t.trigger_name
         where t.status='ENABLED' and o.status='VALID' order by t.trigger_name""")]
-    esperados = {"AU_" + tabla for tabla in TABLAS - {"BITACORA_EVENTO", "REVISION_CACHE"}}
+    sin_trigger = {"BITACORA_EVENTO", "REVISION_CACHE", "AJUSTE_STOCK"}
+    esperados = {"AU_" + tabla for tabla in permanentes - sin_trigger}
     if set(triggers) != esperados:
         raise ValueError("Faltan triggers de auditoría válidos y habilitados")
     if cur.execute("""select count(*) from user_constraints
@@ -61,7 +64,7 @@ def inventario(cur, scn=None, en_restauracion=False):
         order by c.table_name,k.position"""):
         claves.setdefault(tabla, []).append(codigo(columna))
     resultado = {}
-    for tabla in sorted(TABLAS):
+    for tabla in sorted(permanentes):
         orden = ", ".join(claves[tabla])
         vista = " as of scn :corte" if scn is not None else ""
         cur.execute(f"select * from {tabla}{vista} order by {orden}", {"corte": scn} if vista else {})
@@ -135,7 +138,7 @@ def exportar(cur, esquema, directorio, carpeta):
     data_pump(cur, "EXPORT", directorio, nombre, esquema, scn=scn)
     with (carpeta / nombre).open("xb") as copia:
         sha = huella_dump(cur, directorio, nombre, copia)
-    manifiesto = dict(version=1, origen=esquema, scn=scn, dump=nombre, sha256=sha, tablas=tablas)
+    manifiesto = dict(version=2, origen=esquema, scn=scn, dump=nombre, sha256=sha, tablas=tablas)
     # El manifiesto solo aparece al terminar de copiar el archivo completo.
     (carpeta / "manifiesto.json").write_text(json.dumps(manifiesto, indent=2) + "\n", encoding="utf-8")
     print(f"Respaldo completado. SCN {scn}, {len(tablas)} tablas, SHA-256 {sha}")
@@ -144,11 +147,12 @@ def exportar(cur, esquema, directorio, carpeta):
 def restaurar(cur, esquema, directorio, carpeta):
     m = json.loads((carpeta / "manifiesto.json").read_text(encoding="utf-8"))
     origen = codigo(m["origen"])
-    if m["version"] != 1 or not re.fullmatch(r"crm_[0-9a-f]{32}\.dmp", m["dump"]):
+    if m["version"] not in VERSIONES or not re.fullmatch(r"crm_[0-9a-f]{32}\.dmp", m["dump"]):
         raise ValueError("Formato de manifiesto o nombre de dump inválido")
     if esquema == origen or cur.execute("select count(*) from user_objects").fetchone()[0]:
         raise ValueError("Se requiere otro esquema completamente vacío")
-    if set(m["tablas"]) != TABLAS:
+    permanentes = VERSIONES[m["version"]]
+    if set(m["tablas"]) != permanentes:
         raise ValueError("El manifiesto no contiene todas las tablas de la versión aprobada")
     with (carpeta / m["dump"]).open("rb") as local:
         if hashlib.file_digest(local, "sha256").hexdigest() != m["sha256"]:
@@ -166,8 +170,8 @@ def restaurar(cur, esquema, directorio, carpeta):
     data_pump(cur, "IMPORT", directorio, m["dump"], origen, destino=esquema)
     cur.connection.commit()
     cur.execute("set transaction read only")
-    destino = inventario(cur, en_restauracion=True)
-    diferencias = [tabla for tabla in sorted(TABLAS) if destino[tabla] != m["tablas"][tabla]]
+    destino = inventario(cur, en_restauracion=True, permanentes=permanentes)
+    diferencias = [tabla for tabla in sorted(permanentes) if destino[tabla] != m["tablas"][tabla]]
     if diferencias:
         raise ValueError("Conciliación fallida en " + ", ".join(diferencias))
     cur.connection.commit()
@@ -178,6 +182,8 @@ def restaurar(cur, esquema, directorio, carpeta):
     cur.connection.commit()
     cur.execute("drop table CONTROL_RESTAURACION purge")
     print(f"Conciliación: {len(destino)} tablas idénticas. Nueva identidad de caché confirmada.")
+    if m["version"] == 1:
+        print("Antes de iniciar la API de Fase 13 aplica database/oracle/fase-13/01_ajustes_stock.sql.")
 
 
 def main():

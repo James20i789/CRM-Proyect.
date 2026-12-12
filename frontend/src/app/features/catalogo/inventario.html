@@ -1,0 +1,91 @@
+@if (abierto) {
+  <app-dialogo titulo="Inventario" [lateral]="true" [ocupado]="guardando() || cargando()" (cerrar)="abierto = false">
+    <app-estado [cargando]="cargando()" [error]="error()" [aviso]="aviso()"
+      [reintento]="revision === 'normal'" (reintentar)="actualizar()" />
+    @if (revision !== 'normal') {
+      <section class="pila" aria-live="polite">
+        <h3>Ajuste pendiente de verificación</h3>
+        @if (guardando()) {
+          <p>Consultando la operación…</p>
+        } @else if (revision === 'consultar') {
+          <p>Comprueba si el ajuste se registró antes de volver a modificar las existencias.</p>
+          <button class="btn primario" (click)="verificar()">Verificar ajuste</button>
+        } @else if (revision === 'reintentar' && pendiente) {
+          <p>El ajuste aún no figura en el historial de {{ pendiente.nombre }}.</p>
+          <div class="resumen">
+            <b>{{ etiqueta(pendiente.datos.tipo) }} · {{ pendiente.datos.cantidad }} ud.</b>
+            <span>{{ pendiente.datos.motivo }}</span>
+          </div>
+          <div class="acciones">
+            <button class="btn" (click)="verificar()">Volver a consultar</button>
+            <button class="btn primario" (click)="reintentar()">Reintentar el mismo ajuste</button>
+          </div>
+        } @else {
+          <p>El reenvío está bloqueado. Comprueba el historial del producto antes de registrar otro ajuste.</p>
+          <div class="acciones">
+            <button class="btn" (click)="verificar()">Volver a consultar</button>
+            <button class="btn" (click)="descartar()">Descartar intento local</button>
+          </div>
+        }
+      </section>
+    } @else if (inventario; as p) {
+      <h3>{{ p.nombre }}</h3>
+      <dl class="saldos">
+        <div><dt>Físico</dt><dd>{{ p.stockActual }}</dd></div>
+        <div><dt>Reservado</dt><dd>{{ p.reservado }}</dd></div>
+        <div><dt>Disponible</dt><dd>{{ p.disponible }}</dd></div>
+      </dl>
+      @if (p.activo && p.controlaStock) {
+        <form class="pila" #form="ngForm" (ngSubmit)="form.valid && guardar()">
+          <div class="campos">
+            <label>Tipo de ajuste
+              <select name="tipo" aria-label="Tipo de ajuste" [(ngModel)]="tipo">
+                <option value="ENTRADA">Entrada</option>
+                <option value="SALIDA">Salida</option>
+              </select>
+            </label>
+            <label>Cantidad
+              <input type="number" name="cantidad" [(ngModel)]="cantidad" [appDecimales]="3"
+                min="0.001" max="999999999.999" required />
+            </label>
+          </div>
+          <label>Motivo
+            <input name="motivo" [(ngModel)]="motivo" maxlength="250" required placeholder="Recepción, merma o corrección" />
+          </label>
+          @if (form.hasError('decimales', 'cantidad')) {
+            <p class="alerta error" role="alert">La cantidad admite hasta 3 decimales.</p>
+          } @else if (limite) {
+            <p class="alerta error" role="alert">{{ limite }}</p>
+          } @else if (resultado !== null) {
+            <p class="sub">Stock físico estimado tras el ajuste · {{ resultado }} ud.</p>
+          }
+          <button class="btn primario" [disabled]="form.invalid || !motivo.trim() || !!limite || guardando() || cargando()">
+            Registrar ajuste
+          </button>
+        </form>
+      } @else {
+        <p class="alerta espera">Los ajustes requieren un producto activo con control de stock.</p>
+      }
+      <div class="cardhead">
+        <h3>Historial de ajustes</h3>
+        <button class="btn" type="button" (click)="ir(0)" [disabled]="guardando() || cargando()">Actualizar</button>
+      </div>
+      @for (ajuste of p.ajustes.items; track ajuste.id) {
+        <article>
+          <div class="par">
+            <b>{{ etiqueta(ajuste.tipo) }} · {{ ajuste.cantidad }} ud.</b>
+            <span>{{ ajuste.stockAnterior }} → {{ ajuste.stockPosterior }}</span>
+          </div>
+          <p>{{ ajuste.motivo }}</p>
+          <small>#{{ ajuste.id }} · {{ ajuste.creadoPor }} · {{ negocio.fecha(ajuste.fechaCreacion, true) }}</small>
+        </article>
+      } @empty {
+        <p class="sub">Este producto todavía no tiene ajustes manuales.</p>
+      }
+      @if (total > tamano) {
+        <app-paginador [pagina]="pagina" [tamano]="tamano" [total]="total"
+          [ocupado]="guardando() || cargando()" (cambiar)="ir($event)" />
+      }
+    }
+  </app-dialogo>
+}

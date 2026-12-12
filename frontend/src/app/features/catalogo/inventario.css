@@ -1,0 +1,36 @@
+.campos, .saldos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 12px;
+}
+.saldos, .resumen {
+  background: var(--menta);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.resumen {
+  display: grid;
+  gap: 6px;
+}
+dt, small {
+  font-size: 13px;
+  color: var(--tinta);
+}
+dd {
+  margin: 4px 0 0;
+  font: 700 21px var(--display);
+}
+.cardhead {
+  margin-top: 24px;
+}
+article {
+  border-top: 1px solid var(--linea);
+  padding: 14px 0;
+}
+article p {
+  margin: 6px 0;
+}
+article, .resumen, h3, dd {
+  overflow-wrap: anywhere;
+}
