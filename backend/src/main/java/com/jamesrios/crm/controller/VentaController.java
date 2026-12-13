@@ -69,6 +69,10 @@ public class VentaController {
     }
 
     @PostMapping
+    @Operation(summary = "Registrar una venta o un pedido con control de cambios del ticket",
+            description = "Con condiciones, envíe cajaId y referencia en cada línea. Si cambiaron los "
+                    + "artículos o importes, devuelve 409 sin registrar la operación. El servidor recalcula "
+                    + "los precios y el total. Los clientes anteriores pueden omitir ambos campos.")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(
             "!hasRole('MESERO_VENDEDOR') or (#dto.cabecera().modalidad().name() == 'AL_ENTREGAR'"

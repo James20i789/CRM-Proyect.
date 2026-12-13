@@ -80,7 +80,8 @@ export class Disponibilidad {
     const consumo = new Map<number, Decimal>();
     for (const { articulo, cantidad } of lineas) {
       const actual = this.actuales.get(articulo.tipo + articulo.id);
-      if (!actual || actual.precio !== articulo.precio || !mismaReceta(articulo, actual)) {
+      if (!actual || actual.nombre !== articulo.nombre ||
+          actual.precio !== articulo.precio || !mismaReceta(articulo, actual)) {
         avisos.add('Cambió el catálogo. Quita «' + articulo.nombre + '» y revisa la selección.');
         continue;
       }

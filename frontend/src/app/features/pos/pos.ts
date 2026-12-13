@@ -250,7 +250,18 @@ export class Pos extends Vista implements OnInit {
 
   private async crearVenta(pagos: D.VentaPagoRequestDTO[]) {
     if (!this.caja) throw Error('Abre una caja para vender.');
+    const perfil = this.negocio.perfil();
+    if (!perfil) throw Error('Actualiza la configuración del negocio antes de vender.');
+    const total = this.total;
     const solicitud: D.VentaRequestDTO = {
+      condiciones: {
+        moneda: perfil.moneda,
+        tasaImpuesto: perfil.tasaImpuesto,
+        total,
+        usaPuntos: perfil.usaPuntos,
+        gastoPorPunto: perfil.gastoPorPunto,
+        valorPunto: perfil.valorPunto,
+      },
       cabecera: {
         cajaId: this.caja,
         clienteId: this.clienteId,
@@ -267,13 +278,20 @@ export class Pos extends Vista implements OnInit {
         cantidad: l.cantidad!,
         nota: l.nota,
         modificadores: [...l.modificadores],
+        referencia: {
+          nombre: l.articulo.nombre,
+          precioUnitario: l.articulo.precio,
+          receta: l.articulo.tipo === 'combo'
+            ? l.articulo.componentes.map(({ productoId, cantidad }) => ({ productoId, cantidad }))
+            : [],
+        },
       })),
       pagos,
     };
     const clave = await this.intento.guardar({
       solicitud,
-      total: this.total,
-      moneda: this.negocio.perfil()?.moneda ?? 'PEN',
+      total,
+      moneda: perfil.moneda,
     });
     if (!this.vida.destroyed) await this.enviar(clave, solicitud);
   }
@@ -291,9 +309,8 @@ export class Pos extends Vista implements OnInit {
         this.revision = 'normal';
         if (!this.listo) {
           await this.actualizar();
-        } else if (error instanceof HttpErrorResponse && error.error?.codigo === 'STOCK_INSUFICIENTE') {
-          this.pagando = false;
-          await this.consultarStock();
+        } else if (error instanceof HttpErrorResponse) {
+          await this.revisarRechazo(error);
         }
       } else {
         this.pagando = false;
@@ -302,6 +319,18 @@ export class Pos extends Vista implements OnInit {
       throw error;
     }
     if (!this.vida.destroyed) await this.mostrarVenta(clave, venta, false);
+  }
+
+  private async revisarRechazo(error: HttpErrorResponse) {
+    const codigo = error.error?.codigo;
+    if (codigo === 'CONDICIONES_MODIFICADAS' || codigo === 'TOTAL_MODIFICADO') {
+      this.pagando = false;
+      const perfil = await this.negocio.cargar();
+      if (!perfil.usaPuntos) this.puntos = 0;
+    } else if (codigo === 'ARTICULO_MODIFICADO' || codigo === 'STOCK_INSUFICIENTE' || error.status === 404) {
+      this.pagando = false;
+      await this.consultarStock();
+    }
   }
 
   private mostrarVenta(clave: string, venta: D.VentaResponseDTO, recuperada: boolean) {

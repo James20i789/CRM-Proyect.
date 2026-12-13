@@ -441,6 +441,22 @@ export interface VentaDetalleRequestDTO {
   cantidad: number;
   modificadores?: number[] | null;
   nota?: string | null;
+  referencia?: ReferenciaArticuloRequestDTO | null;
+}
+
+export interface ReferenciaArticuloRequestDTO {
+  nombre: string;
+  precioUnitario: number;
+  receta: ComboItemRequestDTO[];
+}
+
+export interface CondicionesVentaRequestDTO {
+  moneda: string;
+  tasaImpuesto: number;
+  total: number;
+  usaPuntos: boolean;
+  gastoPorPunto: number | null;
+  valorPunto: number | null;
 }
 
 export interface VentaDetalleResponseDTO {
@@ -476,6 +492,7 @@ export interface VentaRequestDTO {
   cabecera: VentaCabeceraRequestDTO;
   detalles: VentaDetalleRequestDTO[];
   pagos: VentaPagoRequestDTO[];
+  condiciones?: CondicionesVentaRequestDTO | null;
 }
 
 export type ConfirmacionVentaResponseDTO =

@@ -1,0 +1,91 @@
+@baseUrl = http://localhost:8080/api/v1
+@lote = revision-01
+
+# REST Client. ADMIN en esquema de pruebas con la semilla inicial (PEN, impuesto 0 y puntos desactivados).
+# Empezar con caja cerrada y cambiar el lote en cada recorrido. Se espera un 409 en el primer cobro.
+
+### Crear categoría
+# @name categoria
+POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Bebidas {{lote}}"}
+
+### Dar de alta el producto al precio que verá el cajero
+# @name producto
+POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoria.response.body.$.id}},"precioFinal":18,"controlaStock":true,"stockActual":5,"stockMinimo":1}
+
+### Abrir caja con 100
+# @name caja
+POST {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-abrir
+Content-Type: application/json
+
+{"montoInicial":100}
+
+### Cambiar el precio mientras el cajero tiene el cobro de 18 abierto
+PUT {{baseUrl}}/productos/{{producto.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoria.response.body.$.id}},"precioFinal":15,"controlaStock":true,"stockMinimo":1}
+
+### El ticket anterior debe recibir 409 ARTICULO_MODIFICADO
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-anterior
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"INMEDIATO"},
+  "condiciones":{"moneda":"PEN","tasaImpuesto":0,"total":18,"usaPuntos":false},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1,
+    "referencia":{"nombre":"Café {{lote}}","precioUnitario":18,"receta":[]}}],
+  "pagos":[{"metodo":"EFECTIVO","recibido":18}]
+}
+
+### No se registró la operación
+GET {{baseUrl}}/ventas/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-anterior
+
+### Deben quedar cinco unidades disponibles
+GET {{baseUrl}}/productos/{{producto.response.body.$.id}}/ajustes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### El cajero revisa el ticket actualizado y confirma con una clave nueva
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-revisado
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"INMEDIATO"},
+  "condiciones":{"moneda":"PEN","tasaImpuesto":0,"total":15,"usaPuntos":false},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1,
+    "referencia":{"nombre":"Café {{lote}}","precioUnitario":15,"receta":[]}}],
+  "pagos":[{"metodo":"EFECTIVO","recibido":15}]
+}
+
+### Deben quedar cuatro unidades disponibles
+GET {{baseUrl}}/productos/{{producto.response.body.$.id}}/ajustes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Comprobar el esperado de 115
+# @name arqueo
+GET {{baseUrl}}/cajas/{{caja.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Cerrar la caja con diferencia cero
+POST {{baseUrl}}/cajas/{{caja.response.body.$.id}}/cierre
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cierre
+Content-Type: application/json
+
+{"contado":115,"revisionLibro":{{arqueo.response.body.$.revisionLibro}}}

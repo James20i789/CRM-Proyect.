@@ -56,6 +56,7 @@ public class VentaService {
         cajas.bloquearAbierta(caja);
         var regla = reglas.buscarPerfil(1).orElseThrow(ConfiguracionAusenteException::new);
         var config = regla.getNegocio();
+        comprobarCondiciones(dto, regla);
         Cliente cliente =
                 h.clienteId() == null ? null : clientes.bloquearActivo(h.clienteId(), "cliente");
         String direccion = validarCanal(h, config, cliente);
@@ -81,12 +82,38 @@ public class VentaService {
                                 canje,
                                 regla));
         inventario.reservar(pedido.getId(), dto.detalles());
+        var importes = calcularImportes(pedido);
+        if (dto.condiciones() != null && importes.total().compareTo(dto.condiciones().total()) != 0) {
+            throw new ConflictoNegocioException(
+                    "TOTAL_MODIFICADO", "El total calculado difiere del ticket. Revisa los importes.");
+        }
         if (h.modalidad() == Modalidad.INMEDIATO) {
-            cobros.cobrar(pedido, dto.pagos());
-        } else {
-            CajaService.comprobarImporte(detalles.bruto(pedido.getId()));
+            cobros.cobrar(pedido, dto.pagos(), importes);
         }
         return consulta.respuesta(pedido);
+    }
+
+    private ImportesVenta calcularImportes(Pedido pedido) {
+        var bruto = detalles.bruto(pedido.getId());
+        CajaService.comprobarImporte(bruto);
+        return ImportesVenta.calcular(pedido, bruto);
+    }
+
+    private void comprobarCondiciones(VentaRequestDTO dto, ReglaCrm regla) {
+        var esperado = dto.condiciones();
+        if (esperado == null) return;
+        var negocio = regla.getNegocio();
+        boolean cambioPuntos = dto.cabecera().clienteId() != null
+                && (esperado.usaPuntos() != negocio.isUsaPuntos()
+                    || (negocio.isUsaPuntos()
+                        && (esperado.valorPunto().compareTo(regla.getValorPunto()) != 0
+                            || esperado.gastoPorPunto().compareTo(regla.getGastoPorPunto()) != 0)));
+        if (!esperado.moneda().equals(negocio.getMoneda())
+                || esperado.tasaImpuesto().compareTo(negocio.getTasaImpuesto()) != 0 || cambioPuntos) {
+            throw new ConflictoNegocioException(
+                    "CONDICIONES_MODIFICADAS",
+                    "Cambió la configuración del negocio. Revisa el impuesto, la moneda y los puntos.");
+        }
     }
 
     private String validarCanal(VentaCabeceraRequestDTO h, NegocioConfig config, Cliente cliente) {
@@ -128,7 +155,7 @@ public class VentaService {
             throw new ConflictoNegocioException(
                     "COBRO_NO_PERMITIDO", "Se requiere un pedido entregado y pendiente de cobro.");
         }
-        cobros.cobrar(p, dto.pagos());
+        cobros.cobrar(p, dto.pagos(), calcularImportes(p));
         return consulta.respuesta(p);
     }
 

@@ -355,3 +355,82 @@ class DisponibilidadPos(EscenarioInventario):
                 self.pagina.set_viewport_size({"width": ancho, "height": 830})
                 self.assertLessEqual(tarjeta.evaluate("e => e.scrollWidth - e.clientWidth"), 0)
                 self.assertLessEqual(self.pagina.locator("html").evaluate("e => e.scrollWidth - e.clientWidth"), 0)
+
+
+class CambiosDuranteCobro(EscenarioInventario):
+    def abrir_cobro(self, articulo):
+        self.abrir_caja()
+        self.pagina.goto(self.base + "/pos", wait_until="networkidle")
+        self.campo("Buscar artículo").fill(articulo)
+        self.boton("Agregar " + articulo).click()
+        self.pagina.locator("summary").click()
+        self.campo("Nota").fill("Sin azúcar")
+        self.boton("Continuar al cobro").click()
+        expect(self.boton("Confirmar cobro")).to_be_visible()
+
+    def actualizar(self, ruta, cuerpo):
+        r = self.api.put("/api/v1/" + ruta, data=cuerpo, headers={"Authorization": "Bearer " + self.token})
+        self.assertTrue(r.ok, (ruta, r.status))
+
+    def confirmar(self, estado):
+        with self.pagina.expect_response(lambda r: r.url.endswith("/ventas") and r.request.method == "POST") as envio:
+            self.boton("Confirmar cobro").click()
+        self.assertEqual(envio.value.status, estado)
+        return envio.value
+
+    def comprobar_rechazo(self, codigo):
+        respuesta = self.confirmar(409)
+        self.assertEqual(respuesta.json()["codigo"], codigo)
+        expect(self.dialogo).to_have_count(0)
+        expect(self.campo("Nota")).to_have_value("Sin azúcar")
+        expect(self.campo("Cantidad")).to_have_value("1")
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+        libro = self.solicitar(self.ruta + "/ajustes")
+        self.assertEqual((libro["stockActual"], libro["reservado"]), (5, 0))
+        expect(self.boton("Verificar venta")).to_have_count(0)
+        return respuesta.request
+
+    def test_baja_de_precio_no_crea_un_vuelto_que_el_cajero_no_vio(self):
+        self.abrir_cobro(self.nombre)
+        expect(self.campo("Importe recibido")).to_have_value("18")
+        self.actualizar(self.ruta, {
+            "nombre": self.nombre, "categoriaId": self.categoria, "precioFinal": 15,
+            "controlaStock": True, "stockMinimo": 2,
+        })
+        intento = self.comprobar_rechazo("ARTICULO_MODIFICADO")
+        self.assertEqual(intento.post_data_json["condiciones"]["total"], 18)
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+        self.boton("Quitar línea").click()
+        self.boton("Agregar " + self.nombre).click()
+        self.boton("Continuar al cobro").click()
+        expect(self.campo("Importe recibido")).to_have_value("15")
+        venta = self.confirmar(201)
+        self.assertNotEqual(venta.request.headers["idempotency-key"], intento.headers["idempotency-key"])
+        self.assertEqual((venta.json()["total"], venta.json()["vuelto"]), (15, 0))
+        self.assertEqual(self.solicitar(self.ruta)["stockActual"], 4)
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 115)
+
+    def test_cambio_de_receta_sin_cambiar_precio_no_consume_stock_extra(self):
+        datos = {"nombre": "Doble " + self.nombre, "precioFinal": 30,
+                 "items": [{"productoId": self.producto, "cantidad": 2}]}
+        combo = self.solicitar("combos", datos)
+        self.abrir_cobro(datos["nombre"])
+        datos["items"][0]["cantidad"] = 4
+        self.actualizar(f"combos/{combo['id']}", datos)
+        intento = self.comprobar_rechazo("ARTICULO_MODIFICADO")
+        receta = intento.post_data_json["detalles"][0]["referencia"]["receta"]
+        self.assertEqual(receta, [{"productoId": self.producto, "cantidad": 2}])
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+
+    def test_nueva_tasa_exige_revisar_el_impuesto_con_el_mismo_precio_final(self):
+        config = self.solicitar("configuracion-negocio")
+        del config["id"]
+        self.addCleanup(self.actualizar, "configuracion-negocio", config)
+        self.abrir_cobro(self.nombre)
+        tasa = 18 if config["tasaImpuesto"] != 18 else 0
+        self.actualizar("configuracion-negocio", {**config, "tasaImpuesto": tasa})
+        self.comprobar_rechazo("CONDICIONES_MODIFICADAS")
+        self.boton("Continuar al cobro").click()
+        venta = self.confirmar(201).json()
+        self.assertEqual((venta["tasaImpuesto"], venta["total"]), (tasa, 18))
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 118)

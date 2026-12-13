@@ -59,6 +59,7 @@ public class InventarioPosService {
                 reservarProducto(id, p, linea.cantidad());
             } else {
                 var combo = recetas.get(linea.comboId());
+                comprobarReceta(linea, combo);
                 long id = guardarLinea(pedido, linea, combo.getNombre(), combo.getPrecioFinal());
                 for (var item : combo.getItems()) {
                     reservarProducto(
@@ -70,8 +71,33 @@ public class InventarioPosService {
         }
     }
 
+    private void comprobarReceta(VentaDetalleRequestDTO linea, Combo combo) {
+        if (linea.referencia() == null) return;
+        var esperada = new HashMap<Long, BigDecimal>();
+        for (var item : linea.referencia().receta()) {
+            esperada.put(item.productoId(), item.cantidad());
+        }
+        if (esperada.size() != combo.getItems().size()) throw articuloModificado();
+        for (var item : combo.getItems()) {
+            var cantidad = esperada.get(item.getProducto().getId());
+            if (cantidad == null || cantidad.compareTo(item.getCantidad()) != 0) {
+                throw articuloModificado();
+            }
+        }
+    }
+
+    private ConflictoNegocioException articuloModificado() {
+        return new ConflictoNegocioException(
+                "ARTICULO_MODIFICADO", "Cambió un artículo del ticket. Revisa el catálogo antes de continuar.");
+    }
+
     private long guardarLinea(
             long pedido, VentaDetalleRequestDTO linea, String nombre, BigDecimal precio) {
+        var referencia = linea.referencia();
+        if (referencia != null && (!nombre.equals(referencia.nombre())
+                || precio.compareTo(referencia.precioUnitario()) != 0)) {
+            throw articuloModificado();
+        }
         var importe = precio.multiply(linea.cantidad()).setScale(2, RoundingMode.HALF_UP);
         CajaService.comprobarImporte(importe);
         long id =

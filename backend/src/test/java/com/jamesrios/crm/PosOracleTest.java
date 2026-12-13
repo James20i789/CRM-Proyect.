@@ -124,6 +124,94 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void precioModificadoEnSegundaLineaRevierteLaPrimeraYNoConsumeLaClave() throws Exception {
+        abrir();
+        long a = producto(12, 4), b = producto(15, 3);
+        var dto = conReferencia(a, 12, "INMEDIATO");
+        var segunda = linea(b, 1);
+        segunda.set("referencia", referencia(18));
+        dto.withArray("detalles").add(segunda);
+        dto.withObject("/condiciones").put("total", 30);
+        pagos(dto, pago("EFECTIVO", 30));
+        String llave = clave();
+        var antes = conteos();
+        var error = enviar(post(API + "ventas"), dto, 409, llave);
+        assertThat(error.path("codigo").asText()).isEqualTo("ARTICULO_MODIFICADO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(disponible(a)).isEqualByComparingTo("4");
+        assertThat(disponible(b)).isEqualByComparingTo("3");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrada").value(false));
+
+        segunda.set("referencia", referencia(15));
+        dto.withObject("/condiciones").put("total", 27);
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        dinero(venta, "total", "27");
+        dinero(venta, "vuelto", "3");
+        db.update("update PRODUCTO set PRECIO_FINAL=24 where ID=?", b);
+        assertThat(enviar(post(API + "ventas"), dto, 201, llave)).isEqualTo(venta);
+        assertThat(stock(a)).isEqualByComparingTo("3");
+        assertThat(stock(b)).isEqualByComparingTo("2");
+        dinero(leer("cajas/abierta"), "esperado", "127");
+        dto.withObject("/condiciones").put("total", 28);
+        assertThat(enviar(post(API + "ventas"), dto, 409, llave).path("codigo").asText())
+                .isEqualTo("CLAVE_REUTILIZADA");
+    }
+
+    @Test
+    void recetaConMismoPrecioSeVerificaPorProductoYCantidadAntesDeReservar() throws Exception {
+        abrir();
+        long a = producto(12, 8), b = producto(15, 4);
+        combo = insertar.insertar("insert into COMBO(NOMBRE,PRECIO_FINAL,ACTIVO) values (?,30,1)", prefijo);
+        db.update("insert into COMBO_ITEM(COMBO_ID,PRODUCTO_ID,CANTIDAD) values (?,?,2)", combo, a);
+        db.update("insert into COMBO_ITEM(COMBO_ID,PRODUCTO_ID,CANTIDAD) values (?,?,0.125)", combo, b);
+        var dto = conReferencia(a, 30, "AL_ENTREGAR");
+        var linea = dto.withObject("/detalles/0");
+        linea.remove("productoId");
+        linea.put("comboId", combo);
+        var receta = linea.withObject("/referencia").withArray("receta");
+        var antes = conteos();
+        receta.addObject().put("productoId", b).put("cantidad", new BigDecimal("0.125"));
+        assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("ARTICULO_MODIFICADO");
+        var item = receta.addObject().put("productoId", a).put("cantidad", 1);
+        enviar(post(API + "ventas"), dto, 409, clave());
+        assertThat(conteos()).isEqualTo(antes);
+        item.put("cantidad", new BigDecimal("2.000"));
+        var pedido = enviar(post(API + "ventas"), dto, 201, clave());
+        assertThat(disponible(a)).isEqualByComparingTo("6");
+        assertThat(disponible(b)).isEqualByComparingTo("3.875");
+        long id = pedido.get("id").asLong();
+        db.update("update COMBO set PRECIO_FINAL=99 where ID=?", combo);
+        entregar(id);
+        var cobro = nodo();
+        pagos(cobro, pago("EFECTIVO", 30));
+        dinero(enviar(post(API + "ventas/" + id + "/cobro"), cobro, 200, clave()), "total", "30");
+    }
+
+    @Test
+    void condicionesYTotalSonComprobacionesNuncaPreciosImpuestosPorElCliente() throws Exception {
+        abrir();
+        long p = producto(18, 5);
+        var antes = conteos();
+        for (String campo : List.of("tasaImpuesto", "valorPunto", "gastoPorPunto", "total")) {
+            var dto = conReferencia(p, 18, "AL_ENTREGAR");
+            dto.withObject("/condiciones").put(campo, 2);
+            String codigo = campo.equals("total") ? "TOTAL_MODIFICADO" : "CONDICIONES_MODIFICADAS";
+            assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                    .isEqualTo(codigo);
+            assertThat(conteos()).isEqualTo(antes);
+        }
+        var dto = conReferencia(p, 18, "INMEDIATO");
+        dto.withObject("/cabecera").put("descuento", 18);
+        dto.withObject("/condiciones").put("total", 0);
+        dinero(enviar(post(API + "ventas"), dto, 201, clave()), "total", "0");
+        assertThat(stock(p)).isEqualByComparingTo("4");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
     void consultarLaClaveRecuperaElTicketSinUnSegundoCobro() throws Exception {
         abrir();
         long productoId = producto(18, 5);
@@ -1093,6 +1181,22 @@ class PosOracleTest extends ClaveJwtPrueba {
 
     private void dinero(JsonNode n, String campo, String esperado) {
         assertThat(n.get(campo).decimalValue()).isEqualByComparingTo(esperado);
+    }
+
+    private ObjectNode referencia(int precio) {
+        var referencia = nodo().put("nombre", prefijo).put("precioUnitario", precio);
+        referencia.putArray("receta");
+        return referencia;
+    }
+
+    private ObjectNode conReferencia(long p, int precio, String modalidad) {
+        var dto = solicitud(p, modalidad);
+        dto.withObject("/cabecera").put("cajaId", caja);
+        dto.putObject("condiciones").put("moneda", original.get("moneda").asText())
+                .put("tasaImpuesto", 18).put("total", precio).put("usaPuntos", true)
+                .put("valorPunto", 1).put("gastoPorPunto", 10);
+        dto.withObject("/detalles/0").set("referencia", referencia(precio));
+        return dto;
     }
 
     private ObjectNode solicitud(long p, String modalidad) {

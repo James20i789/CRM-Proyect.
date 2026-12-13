@@ -18,6 +18,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F12 · Integridad de caja | Recuperación de ingresos y egresos, revisión del libro y control de cierres concurrentes | Disponible |
 | F13 · Inventario | Entradas y salidas justificadas, reservas protegidas e historial paginado por producto | Disponible |
 | F14 · Disponibilidad en el POS | Stock disponible por producto, cálculo de combos y revisión del consumo conjunto del ticket | Disponible |
+| F15 · Confirmación del ticket | Verificación de precios, recetas, impuestos y puntos dentro de la transacción de venta | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -111,6 +112,24 @@ Los productos sin control de stock no limitan la disponibilidad. El componente m
 `GET /api/v1/catalogo/disponibilidad` está disponible para `ADMIN`, `CAJERO` y `MESERO_VENDEDOR`. Devuelve `productos` con una entrada por producto activo. En `{"productoId":42,"disponible":2}`, el valor 2 ya descuenta las reservas. Un cero indica que no quedan unidades y `null` indica que el producto no controla stock. La consulta lee Oracle directamente, sin reutilizar el saldo de otra petición ni exponer motivos o autores de ajustes.
 
 Para actualizar desde Fase 13, despliega primero la API y después la SPA. Se reutilizan las tablas existentes. La [colección de Fase 14](backend/http/fase-14.http) crea un producto y un combo, reserva tres unidades, comprueba la liberación al anular y cierra la caja con diferencia cero.
+
+#### Cambios durante el cobro
+
+Si el cajero abre un cobro de S/ 18 y el precio baja a S/ 15 en otra terminal, el POS vuelve al ticket. El cajero debe quitar la línea señalada, volver a seleccionar el artículo y revisar cantidades, notas y modificadores antes de cobrar. El sistema también detecta una receta modificada aunque se mantenga el precio del combo. Si cambian las condiciones del negocio, muestra el ticket con la configuración actualizada para revisarlo de nuevo.
+
+La SPA envía estos datos de comprobación en `POST /api/v1/ventas`, tanto para el cobro inmediato como para el pedido con pago al entregar. Oracle conserva los bloqueos durante la validación y el registro. El servidor obtiene los precios y las recetas de la base de datos y recalcula los importes.
+
+| Campo de la solicitud | Contenido |
+|---|---|
+| `cabecera.cajaId` | Caja abierta en la que se preparó el ticket. |
+| `condiciones` | Moneda, tasa de impuesto, total mostrado, indicador de puntos y sus equivalencias. Las reglas de puntos se contrastan cuando hay cliente registrado. |
+| `detalles[].referencia` | Nombre y precio unitario de la línea. Para un producto se envía `receta: []`. Para un combo se incluye cada `productoId` con la cantidad por combo, sin repetir productos. |
+
+Una revisión incompleta devuelve `400`. Un cambio de artículo, condiciones o total devuelve `409` con `ARTICULO_MODIFICADO`, `CONDICIONES_MODIFICADAS` o `TOTAL_MODIFICADO`. La transacción revierte también las reservas de líneas anteriores. Después de un rechazo confirmado, corregir y enviar el ticket constituye un nuevo intento. Si se perdió la respuesta, consulta primero la clave original.
+
+Los pedidos ya registrados mantienen el precio y la receta congelados. Un reintento idéntico ya confirmado recupera su respuesta original aunque haya cambiado el catálogo.
+
+**Actualización desde Fase 14.** Despliega primero la API y después la SPA. No hay cambios de esquema. Para conservar los reintentos previos, la API admite solicitudes que omiten tanto `condiciones` como `referencia`. Esos clientes siguen usando los valores vigentes en Oracle y deben actualizarse para detectar diferencias con el ticket mostrado. La [colección HTTP de Fase 15](backend/http/fase-15.http) reproduce la bajada de precio, comprueba el rechazo y cierra la caja después de un único cobro corregido.
 
 #### Operaciones
 
@@ -338,6 +357,8 @@ Las [pruebas de Caja](frontend/e2e/test_caja.py) cortan la comunicación antes y
 Las [pruebas de inventario](frontend/e2e/test_inventario.py) mantienen abierta una ficha durante una venta, validan la cantidad disponible con pedidos reservados y simulan la pérdida de conexión antes y después de guardar un ajuste.
 
 En el POS se verifican el bloqueo de agotados, la reposición, el consumo compartido entre productos y combos y las fracciones de receta. Ante una salida externa se comprueba que el navegador detiene ambas modalidades antes de enviar la venta y acepta el ticket corregido una sola vez. También se simulan un corte al consultar existencias y un conflicto durante el cobro. El catálogo y el ticket se comprueban en pantallas de 320 a 1440 píxeles.
+
+La clase `CambiosDuranteCobro` de las pruebas de inventario modifica el precio, la receta o la tasa de impuesto desde otra sesión mientras el cajero tiene abierto el cobro. Comprueba el rechazo, el saldo de caja, las existencias y el registro posterior del ticket revisado.
 
 ## Respaldo y recuperación de Oracle
 

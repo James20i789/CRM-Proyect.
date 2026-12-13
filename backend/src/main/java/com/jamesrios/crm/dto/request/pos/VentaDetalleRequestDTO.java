@@ -1,7 +1,9 @@
 package com.jamesrios.crm.dto.request.pos;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -13,11 +15,19 @@ public record VentaDetalleRequestDTO(
         @Positive Long comboId,
         @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal cantidad,
         List<@NotNull @Positive Long> modificadores,
-        @Size(max = 250) String nota) {
+        @Size(max = 250) String nota,
+        @Valid @JsonInclude(JsonInclude.Include.NON_NULL) ReferenciaArticuloRequestDTO referencia) {
     @JsonIgnore
     @AssertTrue(message = "Seleccione exactamente un producto o un combo")
     public boolean isItemValido() {
         return (productoId == null) != (comboId == null);
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "Solo los combos requieren una receta de referencia")
+    public boolean isRecetaValida() {
+        return referencia == null || referencia.receta() == null
+                || (comboId == null) == referencia.receta().isEmpty();
     }
 
     @JsonIgnore

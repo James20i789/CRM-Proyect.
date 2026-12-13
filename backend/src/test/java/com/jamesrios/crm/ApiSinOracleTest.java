@@ -139,6 +139,32 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void referenciasParcialesODuplicadasSeRechazanAntesDeConsultarOracle() throws Exception {
+        String venta = """
+                {"cabecera":{"cajaId":1,"modalidad":"INMEDIATO","canal":"MOSTRADOR"},
+                 "detalles":[{"comboId":7,"cantidad":1,"referencia":{"nombre":"Doble","precioUnitario":20,
+                 "receta":[{"productoId":2,"cantidad":1}]}}],"pagos":[],
+                 "condiciones":{"moneda":"PEN","tasaImpuesto":18,"total":20,"usaPuntos":false}}
+                """;
+        String item = "{\"productoId\":2,\"cantidad\":1}";
+        for (String invalida : java.util.List.of(
+                venta.replace("\"cajaId\":1,", ""),
+                venta.replace(item, item + "," + item),
+                venta.replace(item, ""),
+                venta.replace("\"precioUnitario\":20", "\"precioUnitario\":20.001"),
+                venta.replace("\"usaPuntos\":false", "\"usaPuntos\":true"),
+                venta.replace("\"comboId\":7", "\"productoId\":7"),
+                venta.replace("\"detalles\":[", "\"detalles\":[{\"productoId\":3,\"cantidad\":1},"))) {
+            mvc.perform(post("/api/v1/ventas").header("Idempotency-Key", "prueba")
+                            .contentType(MediaType.APPLICATION_JSON).content(invalida))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("VALIDACION"));
+        }
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.VentaRequestDTO.properties.condiciones").exists())
+                .andExpect(jsonPath("$.components.schemas.VentaDetalleRequestDTO.properties.referencia").exists());
+    }
+
+    @Test
     void disponibilidadNoInventaUnCatalogoVacioCuandoOracleFalla() throws Exception {
         mvc.perform(get("/api/v1/catalogo/disponibilidad"))
                 .andExpect(status().isServiceUnavailable())

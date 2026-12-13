@@ -34,10 +34,7 @@ public class CobroService {
         this.inventario = inventario;
     }
 
-    public void cobrar(Pedido p, List<VentaPagoRequestDTO> pagos) {
-        BigDecimal bruto = detalles.bruto(p.getId());
-        CajaService.comprobarImporte(bruto);
-        var importes = ImportesVenta.calcular(p, bruto);
+    public void cobrar(Pedido p, List<VentaPagoRequestDTO> pagos, ImportesVenta importes) {
         if (p.getPuntosCanje() > 0 && crm.saldo(p.getClienteId()) < p.getPuntosCanje()) {
             throw new ConflictoNegocioException(
                     "PUNTOS_INSUFICIENTES", "El cliente no tiene puntos suficientes.");
