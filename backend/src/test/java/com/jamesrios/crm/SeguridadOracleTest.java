@@ -202,6 +202,19 @@ class SeguridadOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void soloQuienesTomanPedidosPuedenVerLaDisponibilidad() throws Exception {
+        String ruta = API + "catalogo/disponibilidad";
+        mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
+        denegado(get(ruta), bearer(Codigo.COCINA));
+        for (var rol : List.of(Codigo.ADMIN, Codigo.CAJERO, Codigo.MESERO_VENDEDOR)) {
+            mvc.perform(get(ruta).header("Authorization", bearer(rol)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                    .andExpect(jsonPath("$.productos").isArray());
+        }
+    }
+
+    @Test
     void adminYCajeroTienenFuncionesDistintas() throws Exception {
         for (var rol : List.of(Codigo.ADMIN, Codigo.CAJERO)) {
             String token = bearer(rol);

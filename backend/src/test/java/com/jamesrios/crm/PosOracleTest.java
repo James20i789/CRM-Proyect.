@@ -365,6 +365,44 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void disponibilidadDistingueAgotadoSinControlYBaja() throws Exception {
+        long agotado = producto(1, 0), libre = producto(2, 0), baja = producto(3, 1);
+        db.update("update PRODUCTO set CONTROLA_STOCK=0 where ID=?", libre);
+        db.update("update PRODUCTO set ACTIVO=0 where ID=?", baja);
+        var filas = leer("catalogo/disponibilidad").path("productos");
+        Map<Long, JsonNode> porProducto = new HashMap<>();
+        for (var fila : filas) {
+            assertThat(fila.size()).isEqualTo(2);
+            assertThat(porProducto.put(fila.get("productoId").asLong(), fila.get("disponible"))).isNull();
+        }
+        assertThat(porProducto.get(agotado).decimalValue()).isZero();
+        assertThat(porProducto.get(libre).isNull()).isTrue();
+        assertThat(porProducto).doesNotContainKey(baja);
+    }
+
+    @Test
+    void disponibilidadSumaReservasDePedidosYLiberaSoloElAnulado() throws Exception {
+        abrir();
+        long p = producto(12, 5);
+        var dto = solicitud(p, "AL_ENTREGAR");
+        ((ObjectNode) dto.at("/detalles/0")).put("cantidad", new BigDecimal("1.125"));
+        long primero = enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+        enviar(post(API + "ventas"), dto, 201, clave());
+        assertThat(stock(p)).isEqualByComparingTo("5");
+        assertThat(disponible(p)).isEqualByComparingTo("2.750");
+        var excesivo = solicitud(p, "AL_ENTREGAR");
+        excesivo.withArray("detalles").add(linea(p, 2));
+        var antes = conteos();
+        var rechazo = enviar(post(API + "ventas"), excesivo, 409, clave());
+        assertThat(rechazo.get("codigo").asText()).isEqualTo("STOCK_INSUFICIENTE");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(disponible(p)).isEqualByComparingTo("2.750");
+        enviar(post(API + "ventas/" + primero + "/anulacion"), motivo(), 200, clave());
+        assertThat(disponible(p)).isEqualByComparingTo("3.875");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
     void cobroDiferidoRespetaLaRecetaLosModificadoresYElImpuestoCongelados() throws Exception {
         abrir();
         long a = producto(12, 8), b = producto(15, 4);
@@ -388,6 +426,7 @@ class PosOracleTest extends ClaveJwtPrueba {
         var pedido = enviar(post(API + "ventas"), dto, 201, clave());
         long id = pedido.path("id").asLong();
         assertThat(stock(a)).isEqualByComparingTo("8");
+        assertThat(disponible(a)).isEqualByComparingTo("6");
         assertThat(
                         numero(
                                 "select sum(CANT_RESERVADA) from PEDIDO_COMPONENTE where"
@@ -401,6 +440,8 @@ class PosOracleTest extends ClaveJwtPrueba {
         var receta = nodo().put("nombre", prefijo).put("precioFinal", 250);
         receta.putArray("items").add(nodo().put("productoId", b).put("cantidad", 3));
         enviar(put(API + "combos/" + combo), receta, 200, clave());
+        assertThat(disponible(a)).isEqualByComparingTo("6");
+        assertThat(disponible(b)).isEqualByComparingTo("4");
         var config = (ObjectNode) leer("configuracion-negocio");
         config.remove("id");
         config.put("tasaImpuesto", 0);
@@ -417,6 +458,7 @@ class PosOracleTest extends ClaveJwtPrueba {
         assertThat(cobrada.at("/detalles/0/nota").asText()).isEqualTo("sin sal");
         assertThat(cobrada.at("/detalles/0/modificadores/0/nombre").asText()).isEqualTo(prefijo);
         assertThat(stock(a)).isEqualByComparingTo("6");
+        assertThat(disponible(a)).isEqualByComparingTo("6");
         assertThat(stock(b)).isEqualByComparingTo("4");
         assertThat(
                         numero(
@@ -428,6 +470,7 @@ class PosOracleTest extends ClaveJwtPrueba {
                 .isOne();
         enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
         assertThat(stock(a)).isEqualByComparingTo("8");
+        assertThat(disponible(a)).isEqualByComparingTo("8");
     }
 
     @Test
@@ -1025,6 +1068,15 @@ class PosOracleTest extends ClaveJwtPrueba {
 
     private long numero(String sql, Object... args) {
         return db.queryForObject(sql, Long.class, args);
+    }
+
+    private BigDecimal disponible(long producto) throws Exception {
+        for (var fila : leer("catalogo/disponibilidad").get("productos")) {
+            if (fila.get("productoId").asLong() == producto) {
+                return fila.get("disponible").decimalValue();
+            }
+        }
+        throw new AssertionError("Falta el producto " + producto);
     }
 
     private BigDecimal stock(long p) {

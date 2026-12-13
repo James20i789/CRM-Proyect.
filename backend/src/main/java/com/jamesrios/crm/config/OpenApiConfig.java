@@ -68,6 +68,7 @@ public class OpenApiConfig {
                     || ruta.startsWith("/api/v1/cocina/") || ruta.startsWith("/api/v1/salon/")
                     || ruta.equals("/api/v1/productos/{id}/ajustes")
                     || ruta.equals("/api/v1/productos/ajustes/confirmacion")
+                    || ruta.equals("/api/v1/catalogo/disponibilidad")
                     || ruta.equals("/api/v1/mesas") || ruta.equals("/api/v1/comandas"))) {
                 return;
             }

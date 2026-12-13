@@ -17,6 +17,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F11 · Recuperación de ventas | Consulta en Oracle tras un corte, reintento con la clave original y protección por cuenta | Disponible |
 | F12 · Integridad de caja | Recuperación de ingresos y egresos, revisión del libro y control de cierres concurrentes | Disponible |
 | F13 · Inventario | Entradas y salidas justificadas, reservas protegidas e historial paginado por producto | Disponible |
+| F14 · Disponibilidad en el POS | Consulta de existencias descontando las reservas en Oracle | API disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -96,6 +97,14 @@ Con una cuenta **ADMIN**, abre **Productos → Inventario**. El panel muestra la
 La [colección de Fase 13](backend/http/fase-13.http) comprueba el alta, una entrada, la consulta de confirmación, la edición del precio, una salida y la lectura de los dos ajustes.
 
 ### Caja y POS
+
+#### Stock disponible para vender
+
+`GET /api/v1/catalogo/disponibilidad` está disponible para `ADMIN`, `CAJERO` y `MESERO_VENDEDOR`. Devuelve `productos` con una entrada por producto activo. En `{"productoId":42,"disponible":2}`, el valor 2 ya descuenta las reservas. Un cero indica que no quedan unidades y `null` indica que el producto no controla stock. La consulta lee Oracle directamente, sin reutilizar el saldo de otra petición ni exponer motivos o autores de ajustes.
+
+La API es compatible con la SPA de Fase 13. Se reutilizan las tablas existentes. La [colección de Fase 14](backend/http/fase-14.http) crea un producto y un combo, reserva tres unidades, comprueba la liberación al anular y cierra la caja con diferencia cero.
+
+#### Operaciones
 
 Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idempotency-Key` de 1 a 64 caracteres. Genera una clave distinta por operación. Oracle confirma la clave y la respuesta en la misma transacción que la venta o el movimiento. Reutilizar la clave con otra ruta o contenido devuelve `409`. Si se corta la conexión al registrar una venta, consulta primero su confirmación.
 

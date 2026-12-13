@@ -139,6 +139,16 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void disponibilidadNoInventaUnCatalogoVacioCuandoOracleFalla() throws Exception {
+        mvc.perform(get("/api/v1/catalogo/disponibilidad"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.codigo").value("ORACLE_NO_DISPONIBLE"))
+                .andExpect(jsonPath("$.productos").doesNotExist());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/catalogo/disponibilidad'].get.responses['503']").exists());
+    }
+
+    @Test
     void ajustesExigenClaveYValidanCadaDatoAntesDeLaTransaccion() throws Exception {
         String ruta = "/api/v1/productos/1/ajustes";
         String valido = """

@@ -1,5 +1,6 @@
 package com.jamesrios.crm.repository.pos;
 
+import com.jamesrios.crm.dto.response.DisponibilidadResponseDTO.ExistenciaDTO;
 import com.jamesrios.crm.dto.response.pos.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,6 +61,24 @@ public class DetallePosRepository {
                 producto,
                 cantidad,
                 reserva);
+    }
+
+    public List<ExistenciaDTO> disponibilidad() {
+        return jdbc.query(
+                """
+                select p.ID, case when p.CONTROLA_STOCK = 1
+                            then p.STOCK_ACTUAL - nvl(r.RESERVADO, 0) end as DISPONIBLE
+                from PRODUCTO p
+                left join (
+                    select PRODUCTO_ID, sum(CANT_RESERVADA) as RESERVADO
+                    from PEDIDO_COMPONENTE
+                    where CANT_RESERVADA > 0
+                    group by PRODUCTO_ID
+                ) r on r.PRODUCTO_ID = p.ID
+                where p.ACTIVO = 1
+                order by p.ID
+                """,
+                (rs, i) -> new ExistenciaDTO(rs.getLong("ID"), rs.getBigDecimal("DISPONIBLE")));
     }
 
     public BigDecimal reservado(long producto) {

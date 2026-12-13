@@ -1,7 +1,9 @@
 package com.jamesrios.crm.controller;
 
 import com.jamesrios.crm.dto.response.CatalogoActivoResponseDTO;
+import com.jamesrios.crm.dto.response.DisponibilidadResponseDTO;
 import com.jamesrios.crm.service.*;
+import io.swagger.v3.oas.annotations.Operation;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -19,5 +21,11 @@ public class CatalogoActivoController {
     @GetMapping("/activo")
     public CatalogoActivoResponseDTO activo() {
         return cache.obtener("catalogo", "", CatalogoActivoResponseDTO.class, catalogo::consultar);
+    }
+
+    @Operation(summary = "Consultar las unidades disponibles por producto activo sin reservarlas")
+    @GetMapping("/disponibilidad")
+    public DisponibilidadResponseDTO disponibilidad() {
+        return catalogo.disponibilidad();
     }
 }

@@ -1,0 +1,88 @@
+@baseUrl = http://localhost:8080/api/v1
+@lote = disponibilidad-01
+
+# REST Client. ADMIN, esquema exclusivo de pruebas, caja cerrada y un lote nuevo por recorrido.
+# Para reintentar una escritura, conserva su clave y su contenido.
+
+### Categoría
+# @name categoria
+POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Bebidas {{lote}}"}
+
+### Cinco unidades físicas
+# @name producto
+POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoria.response.body.$.id}},"precioFinal":10,"controlaStock":true,"stockActual":5,"stockMinimo":1}
+
+### Combo que consume dos unidades del mismo producto
+# @name combo
+POST {{baseUrl}}/combos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Doble {{lote}}","precioFinal":18,"items":[{"productoId":{{producto.response.body.$.id}},"cantidad":2}]}
+
+### Abrir caja
+# @name caja
+POST {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-abrir
+Content-Type: application/json
+
+{"montoInicial":100}
+
+### Buscar el producto por su ID en productos. Disponible inicial de 5
+GET {{baseUrl}}/catalogo/disponibilidad
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Reservar un café y un doble sin cobrar
+# @name pedido
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-pedido
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"AL_ENTREGAR"},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1},{"comboId":{{combo.response.body.$.id}},"cantidad":1}],
+  "pagos":[]
+}
+
+### Disponible de 2, suficiente para otro doble
+GET {{baseUrl}}/catalogo/disponibilidad
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Liberar las tres unidades
+POST {{baseUrl}}/ventas/{{pedido.response.body.$.id}}/anulacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-anular
+Content-Type: application/json
+
+{"motivo":"Fin de la prueba de disponibilidad"}
+
+### Disponible de 5 tras la anulación
+GET {{baseUrl}}/catalogo/disponibilidad
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Arqueo sin movimientos
+# @name arqueo
+GET {{baseUrl}}/cajas/{{caja.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Cerrar con 100 y diferencia cero
+POST {{baseUrl}}/cajas/{{caja.response.body.$.id}}/cierre
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cierre
+Content-Type: application/json
+
+{"contado":100,"revisionLibro":{{arqueo.response.body.$.revisionLibro}}}
+
+### Verificar que el estado sea CERRADA
+GET {{baseUrl}}/cajas/{{caja.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
