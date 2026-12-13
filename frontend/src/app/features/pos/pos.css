@@ -17,9 +17,23 @@
 .articulos .busqueda {
   max-width: none;
 }
+.articulos .cardhead {
+  flex-wrap: wrap;
+}
+.articulos .tabs {
+  max-height: 136px;
+  overflow: auto;
+  padding: 4px;
+}
+.chip,
+.item,
+.linea .par b {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .rejilla {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr));
   gap: 10px;
 }
 .item {
@@ -33,7 +47,7 @@
   text-align: left;
   color: var(--tinta);
 }
-.item:hover {
+.item:enabled:hover {
   border-color: var(--verde);
   background: #f9fcf5;
 }
@@ -41,8 +55,29 @@
   color: var(--gris);
   font-size: 11px;
 }
+.item .saldo {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--verde);
+}
+.item .agotado {
+  color: var(--alerta);
+}
+.item:disabled {
+  opacity: 1;
+  background: #f5f6f3;
+}
+.item:disabled .sumar {
+  visibility: hidden;
+}
+.faltantes {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
 .item div {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   justify-content: space-between;
   align-items: center;
 }
@@ -60,6 +95,9 @@
 }
 .linea .par {
   border: 0;
+}
+.linea .iconbtn {
+  flex: none;
 }
 .linea .fila {
   justify-content: space-between;

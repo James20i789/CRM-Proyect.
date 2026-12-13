@@ -524,3 +524,6 @@ export interface CatalogoActivoResponseDTO {
   combos: ComboResponseDTO[];
   modificadores: ModificadorResponseDTO[];
 }
+export interface DisponibilidadResponseDTO {
+  productos: { productoId: number; disponible: number | null }[];
+}

@@ -52,8 +52,13 @@
 <div class="pos">
   <section class="panel articulos">
     <div class="cardhead">
-      <h2>Catálogo</h2>
-      <span class="sub">{{ visibles.length }} artículos</span>
+      <div>
+        <h2>Catálogo</h2>
+        <span class="sub">{{ visibles.length }} {{ visibles.length === 1 ? 'artículo' : 'artículos' }}</span>
+      </div>
+      <button class="btn" type="button" [disabled]="!listo || guardando()" (click)="actualizarStock()">
+        Actualizar stock
+      </button>
     </div>
     <div class="busqueda">
       <app-icono nombre="buscar" /><input
@@ -72,9 +77,10 @@
       @for (a of visibles; track a.tipo + a.id) {
         <button
           class="item"
-          [disabled]="!caja || a.disponible === 0 || guardando()"
+          [disabled]="!puedeAgregar(a)"
           (click)="agregar(a)"
           [attr.aria-label]="'Agregar ' + a.nombre"
+          [attr.aria-describedby]="a.disponible !== null ? 'saldo-' + a.tipo + a.id : null"
         >
           <span class="fila"
             ><span class="pastilla-icon"
@@ -85,8 +91,10 @@
             <strong>{{ negocio.moneda(a.precio) }}</strong
             ><span class="sumar">+</span>
           </div>
-          @if (a.disponible === 0) {
-            <small>Agotado</small>
+          @if (a.disponible !== null) {
+            <small class="saldo" [id]="'saldo-' + a.tipo + a.id" [class.agotado]="a.disponible === 0">
+              {{ a.disponible === 0 ? 'Agotado' : 'Disponible ' + a.disponible }}
+            </small>
           }
         </button>
       } @empty {
@@ -97,9 +105,9 @@
   <section class="panel">
     <div class="cardhead">
       <h2>Ticket actual</h2>
-      <span class="etiqueta">{{ lineas.length }} líneas</span>
+      <span class="etiqueta">{{ lineas.length }} {{ lineas.length === 1 ? 'línea' : 'líneas' }}</span>
     </div>
-    <form #f="ngForm" (ngSubmit)="f.valid && siguiente()">
+    <form #f="ngForm" (ngSubmit)="f.valid && siguiente()" [inert]="guardando() || cargando()">
       <div class="formgrid">
         <label class="ancho"
           >Cliente<select aria-label="Cliente" name="cliente" [(ngModel)]="clienteId" (ngModelChange)="cambiarCliente()">
@@ -154,7 +162,7 @@
               type="button"
               class="iconbtn"
               aria-label="Quitar línea"
-              (click)="lineas.splice(i, 1)"
+              (click)="quitar(i)"
             >
               <app-icono nombre="cerrar" [tam]="15" />
             </button>
@@ -168,7 +176,8 @@
                 max="999999999.999"
                 required
                 [name]="'cantidad' + i"
-                [(ngModel)]="l.cantidad" /></label
+                [(ngModel)]="l.cantidad"
+                (ngModelChange)="revisarStock()" /></label
             ><b>{{ negocio.moneda(importe(l).toNumber()) }}</b>
           </div>
           @if (f.hasError('decimales', 'cantidad' + i)) {
@@ -246,6 +255,11 @@
         </p>
       } @else if (total < 0) {
         <p class="alerta error">El descuento supera el importe del ticket.</p>
+      } @else if (avisosStock.length) {
+        <div class="alerta error faltantes" role="alert">
+          <b>Revisa el ticket antes de continuar.</b>
+          @for (mensaje of avisosStock; track mensaje) { <span>{{ mensaje }}</span> }
+        </div>
       }
       <button
         class="btn primario cobrar"

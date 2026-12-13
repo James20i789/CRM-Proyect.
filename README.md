@@ -17,7 +17,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F11 · Recuperación de ventas | Consulta en Oracle tras un corte, reintento con la clave original y protección por cuenta | Disponible |
 | F12 · Integridad de caja | Recuperación de ingresos y egresos, revisión del libro y control de cierres concurrentes | Disponible |
 | F13 · Inventario | Entradas y salidas justificadas, reservas protegidas e historial paginado por producto | Disponible |
-| F14 · Disponibilidad en el POS | Consulta de existencias descontando las reservas en Oracle | API disponible |
+| F14 · Disponibilidad en el POS | Stock disponible por producto, cálculo de combos y revisión del consumo conjunto del ticket | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -100,9 +100,17 @@ La [colección de Fase 13](backend/http/fase-13.http) comprueba el alta, una ent
 
 #### Stock disponible para vender
 
+En **Punto de venta**, la cantidad disponible de cada producto es su stock físico menos las unidades reservadas por pedidos pendientes. Con cinco cafés y tres reservados se pueden vender dos cafés o un combo doble. Si el ticket incluye los dos artículos, necesita tres cafés y falta uno. La pantalla suma el consumo de todas las líneas por producto, incluso si tienen notas diferentes.
+
+Los productos y combos agotados siguen visibles con la indicación **Agotado** y el botón de agregar desactivado. Si la suma del ticket supera las unidades disponibles, el POS indica el producto, la cantidad solicitada y cuánto falta. Se bloquean **Continuar al cobro** y **Registrar pedido** hasta que se reduzca la cantidad, se quite una línea o se actualice el stock después de una reposición.
+
+El POS consulta las existencias al entrar y las vuelve a comprobar antes de abrir el cobro o registrar un pedido para entrega. Si se pierde la conexión durante esta lectura, conserva el ticket sin enviar la venta. Pulsa **Actualizar stock** para revisar el ticket después de una venta, ajuste o anulación en otra terminal. Se conservan las líneas, cantidades y notas. Si Oracle rechaza el registro por falta de existencias, el POS vuelve al ticket y consulta los saldos. Consultarlos no reserva unidades. La reserva o el descuento definitivo ocurre dentro de la transacción de `POST /api/v1/ventas`.
+
+Los productos sin control de stock no limitan la disponibilidad. El componente más escaso determina la cantidad de combos que se puede preparar. Se respetan las tres cifras decimales tanto en la cantidad vendida como en el consumo de cada ingrediente. Por ejemplo, si una receta usa 0.125 unidades, vender 0.008 combos consume exactamente 0.001 unidades. Los pedidos ya registrados conservan su receta original.
+
 `GET /api/v1/catalogo/disponibilidad` está disponible para `ADMIN`, `CAJERO` y `MESERO_VENDEDOR`. Devuelve `productos` con una entrada por producto activo. En `{"productoId":42,"disponible":2}`, el valor 2 ya descuenta las reservas. Un cero indica que no quedan unidades y `null` indica que el producto no controla stock. La consulta lee Oracle directamente, sin reutilizar el saldo de otra petición ni exponer motivos o autores de ajustes.
 
-La API es compatible con la SPA de Fase 13. Se reutilizan las tablas existentes. La [colección de Fase 14](backend/http/fase-14.http) crea un producto y un combo, reserva tres unidades, comprueba la liberación al anular y cierra la caja con diferencia cero.
+Para actualizar desde Fase 13, despliega primero la API y después la SPA. Se reutilizan las tablas existentes. La [colección de Fase 14](backend/http/fase-14.http) crea un producto y un combo, reserva tres unidades, comprueba la liberación al anular y cierra la caja con diferencia cero.
 
 #### Operaciones
 
@@ -328,6 +336,8 @@ Las [pruebas de recuperación del POS](frontend/e2e/test_recuperacion_venta.py) 
 Las [pruebas de Caja](frontend/e2e/test_caja.py) cortan la comunicación antes y después del registro, verifican el cambio de turno y simulan cierres antes del reintento. También comprueban que los asientos anteriores al conteo se incorporen al saldo inicial del arqueo y que un nuevo asiento durante el conteo obligue a repetirlo.
 
 Las [pruebas de inventario](frontend/e2e/test_inventario.py) mantienen abierta una ficha durante una venta, validan la cantidad disponible con pedidos reservados y simulan la pérdida de conexión antes y después de guardar un ajuste.
+
+En el POS se verifican el bloqueo de agotados, la reposición, el consumo compartido entre productos y combos y las fracciones de receta. Ante una salida externa se comprueba que el navegador detiene ambas modalidades antes de enviar la venta y acepta el ticket corregido una sola vez. También se simulan un corte al consultar existencias y un conflicto durante el cobro. El catálogo y el ticket se comprueban en pantallas de 320 a 1440 píxeles.
 
 ## Respaldo y recuperación de Oracle
 

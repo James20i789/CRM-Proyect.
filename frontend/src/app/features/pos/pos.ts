@@ -12,6 +12,7 @@ import { Dialogo } from '../../shared/dialogo';
 import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
 import { AuthService } from '../../core/auth';
+import { Articulo, Disponibilidad, Linea } from './disponibilidad';
 import { IntentoPendiente, rechazoConfirmado } from '../../core/intento-pendiente';
 
 interface BorradorVenta {
@@ -20,20 +21,6 @@ interface BorradorVenta {
   moneda: string;
 }
 
-interface Articulo {
-  id: number;
-  tipo: 'producto' | 'combo';
-  nombre: string;
-  precio: number;
-  grupo: string;
-  disponible: number | null;
-}
-interface Linea {
-  articulo: Articulo;
-  cantidad: number | null;
-  modificadores: number[];
-  nota: string;
-}
 @Component({
   imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales],
   templateUrl: './pos.html',
@@ -45,7 +32,11 @@ export class Pos extends Vista implements OnInit {
   get modalidadInicial(): D.VentaCabeceraRequestDTO['modalidad'] {
     return this.auth.permite('caja') ? 'INMEDIATO' : 'AL_ENTREGAR';
   }
-  catalogo: Articulo[] = [];
+  private inventario?: Disponibilidad;
+  avisosStock: string[] = [];
+  get catalogo() {
+    return this.inventario?.articulos ?? [];
+  }
   clientes: D.ClientePos[] = [];
   mesas: D.MesaResponseDTO[] = [];
   mods: D.ModificadorResponseDTO[] = [];
@@ -128,47 +119,54 @@ export class Pos extends Vista implements OnInit {
   }
 
   actualizar() {
+    this.listo = false;
     return this.cargar(
       async () => {
         const cfg = await this.negocio.cargar();
         return Promise.all([
           this.api.catalogo(),
+          this.api.disponibilidad(),
           this.api.clientesPos(),
           this.api.cajaPos(),
           cfg.usaMesas ? this.api.mesas() : Promise.resolve({ items: [] }),
         ]);
       },
-      ([catalogo, cl, caja, mesas]) => {
-        this.catalogo = [
-          ...catalogo.productos.map(
-            (a): Articulo => ({
-              id: a.id,
-              tipo: 'producto',
-              nombre: a.nombre,
-              precio: a.precioFinal,
-              grupo: a.categoriaNombre,
-              disponible: a.controlaStock ? a.stockActual : null,
-            }),
-          ),
-          ...catalogo.combos.map(
-            (a): Articulo => ({
-              id: a.id,
-              tipo: 'combo',
-              nombre: a.nombre,
-              precio: a.precioFinal,
-              grupo: 'Combos',
-              disponible: null,
-            }),
-          ),
-        ];
+      ([catalogo, saldos, cl, caja, mesas]) => {
+        this.aplicarCatalogo(catalogo, saldos);
         this.clientes = cl.items;
         this.caja = caja.id;
-        this.mods = catalogo.modificadores;
         this.mesas = mesas.items;
         this.listo = true;
       },
     );
   }
+  private aplicarCatalogo(catalogo: D.CatalogoActivoResponseDTO, saldos: D.DisponibilidadResponseDTO) {
+    this.mods = catalogo.modificadores;
+    this.inventario = new Disponibilidad(catalogo, saldos);
+    this.revisarStock();
+  }
+
+  private async consultarStock() {
+    const [catalogo, saldos] = await Promise.all([this.api.catalogo(true), this.api.disponibilidad()]);
+    this.aplicarCatalogo(catalogo, saldos);
+  }
+
+  actualizarStock() {
+    return this.escribir(async () => {
+      await this.consultarStock();
+      this.aviso.set('Disponibilidad actualizada.');
+    });
+  }
+
+  revisarStock() {
+    this.avisosStock = this.inventario?.revisar(this.lineas) ?? [];
+  }
+
+  quitar(indice: number) {
+    this.lineas.splice(indice, 1);
+    this.revisarStock();
+  }
+
   get grupos() {
     return [...new Set(this.catalogo.map((p) => p.grupo))];
   }
@@ -179,8 +177,14 @@ export class Pos extends Vista implements OnInit {
         a.nombre.toLowerCase().includes(this.texto.trim().toLowerCase()),
     );
   }
+  puedeAgregar(articulo: Articulo) {
+    return this.listo && this.caja !== null && articulo.disponible !== 0 && !this.guardando();
+  }
+
   agregar(articulo: Articulo) {
+    if (!this.puedeAgregar(articulo)) return;
     this.lineas.push({ articulo, cantidad: 1, modificadores: [], nota: '' });
+    this.revisarStock();
     this.aviso.set('');
   }
   importe(l: Linea) {
@@ -219,8 +223,10 @@ export class Pos extends Vista implements OnInit {
   get puedeRegistrar() {
     return (
       this.revision === 'normal' &&
+      this.listo &&
       this.caja !== null &&
       this.lineas.length > 0 &&
+      this.avisosStock.length === 0 &&
       !this.excedeBruto &&
       this.total >= 0 &&
       !this.guardando()
@@ -228,40 +234,48 @@ export class Pos extends Vista implements OnInit {
   }
   siguiente() {
     if (!this.puedeRegistrar) return;
-    this.error.set('');
-    if (this.modalidad === 'INMEDIATO') this.pagando = true;
-    else void this.registrar([]);
-  }
-  registrar(pagos: D.VentaPagoRequestDTO[]) {
     return this.escribir(async () => {
-      if (!this.caja) throw Error('Abre una caja para vender.');
-      const solicitud: D.VentaRequestDTO = {
-        cabecera: {
-          cajaId: this.caja,
-          clienteId: this.clienteId,
-          canal: this.canal,
-          modalidad: this.modalidad,
-          mesaId: this.canal === 'MESA' ? this.mesaId : null,
-          direccionEntrega: this.canal === 'DELIVERY' ? this.direccion : null,
-          descuento: this.descuento ?? 0,
-          puntosCanje: this.puntos ?? 0,
-        },
-        detalles: this.lineas.map((l) => ({
-          productoId: l.articulo.tipo === 'producto' ? l.articulo.id : null,
-          comboId: l.articulo.tipo === 'combo' ? l.articulo.id : null,
-          cantidad: l.cantidad!,
-          nota: l.nota,
-          modificadores: [...l.modificadores],
-        })),
-        pagos,
-      };
-      const clave = await this.intento.guardar({
-        solicitud,
-        total: this.total,
-        moneda: this.negocio.perfil()?.moneda ?? 'PEN',
-      });
-      if (!this.vida.destroyed) await this.enviar(clave, solicitud);
+      await this.consultarStock();
+      // Otro operador puede haber reservado unidades desde la última edición del ticket.
+      if (this.vida.destroyed || this.avisosStock.length > 0) return;
+      if (this.modalidad === 'INMEDIATO') this.pagando = true;
+      else await this.crearVenta([]);
     });
+  }
+
+  registrar(pagos: D.VentaPagoRequestDTO[]) {
+    if (!this.pagando || !this.puedeRegistrar) return;
+    return this.escribir(() => this.crearVenta(pagos));
+  }
+
+  private async crearVenta(pagos: D.VentaPagoRequestDTO[]) {
+    if (!this.caja) throw Error('Abre una caja para vender.');
+    const solicitud: D.VentaRequestDTO = {
+      cabecera: {
+        cajaId: this.caja,
+        clienteId: this.clienteId,
+        canal: this.canal,
+        modalidad: this.modalidad,
+        mesaId: this.canal === 'MESA' ? this.mesaId : null,
+        direccionEntrega: this.canal === 'DELIVERY' ? this.direccion : null,
+        descuento: this.descuento ?? 0,
+        puntosCanje: this.puntos ?? 0,
+      },
+      detalles: this.lineas.map((l) => ({
+        productoId: l.articulo.tipo === 'producto' ? l.articulo.id : null,
+        comboId: l.articulo.tipo === 'combo' ? l.articulo.id : null,
+        cantidad: l.cantidad!,
+        nota: l.nota,
+        modificadores: [...l.modificadores],
+      })),
+      pagos,
+    };
+    const clave = await this.intento.guardar({
+      solicitud,
+      total: this.total,
+      moneda: this.negocio.perfil()?.moneda ?? 'PEN',
+    });
+    if (!this.vida.destroyed) await this.enviar(clave, solicitud);
   }
 
   private async enviar(clave: string, solicitud: D.VentaRequestDTO) {
@@ -275,7 +289,12 @@ export class Pos extends Vista implements OnInit {
         this.intento.finalizar(clave);
         this.borrador = null;
         this.revision = 'normal';
-        if (!this.listo) await this.actualizar();
+        if (!this.listo) {
+          await this.actualizar();
+        } else if (error instanceof HttpErrorResponse && error.error?.codigo === 'STOCK_INSUFICIENTE') {
+          this.pagando = false;
+          await this.consultarStock();
+        }
       } else {
         this.pagando = false;
         this.revision = 'consultar';
@@ -297,6 +316,7 @@ export class Pos extends Vista implements OnInit {
     this.borrador = null;
     this.pagando = false;
     this.lineas = [];
+    this.avisosStock = [];
     this.descuento = 0;
     this.puntos = 0;
     this.clienteId = null;

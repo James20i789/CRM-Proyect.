@@ -6,7 +6,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 
-class Inventario(unittest.TestCase):
+class EscenarioInventario(unittest.TestCase):
     def setUp(self):
         base = os.environ["CRM_E2E_URL"].rstrip("/")
         acceso = {"usuario": os.environ["CRM_E2E_USUARIO"], "clave": os.environ["CRM_E2E_CLAVE"]}
@@ -19,6 +19,7 @@ class Inventario(unittest.TestCase):
         self.token = sesion.json()["accessToken"]
         self.nombre = "Café " + uuid4().hex[:10]
         categoria = self.solicitar("categorias", {"nombre": self.nombre})
+        self.categoria = categoria["id"]
         self.producto = self.solicitar("productos", {
             "nombre": self.nombre, "categoriaId": categoria["id"], "precioFinal": 18,
             "controlaStock": True, "stockActual": 5, "stockMinimo": 2,
@@ -33,8 +34,7 @@ class Inventario(unittest.TestCase):
         self.campo("Contraseña").fill(acceso["clave"])
         self.boton("Ingresar").click()
         expect(self.pagina).to_have_url(base + "/dashboard")
-        self.pagina.goto(base + "/productos", wait_until="networkidle")
-        self.campo("Buscar en el catálogo").fill(self.nombre)
+        self.base = base
         self.dialogo = self.pagina.get_by_role("dialog")
 
     def solicitar(self, ruta, cuerpo=None):
@@ -57,9 +57,13 @@ class Inventario(unittest.TestCase):
             "contado": actual["esperado"], "revisionLibro": actual["revisionLibro"],
         })
 
-    def vender(self, modalidad, cantidad):
+    def abrir_caja(self):
         caja = self.solicitar("cajas", {"montoInicial": 100})["id"]
         self.addCleanup(self.cerrar, caja)
+        return caja
+
+    def vender(self, modalidad, cantidad):
+        caja = self.abrir_caja()
         inmediato = modalidad == "INMEDIATO"
         pedido = self.solicitar("ventas", {
             "cabecera": {"cajaId": caja, "canal": "MOSTRADOR", "modalidad": modalidad},
@@ -68,6 +72,13 @@ class Inventario(unittest.TestCase):
         })
         if not inmediato:
             self.addCleanup(self.solicitar, f"ventas/{pedido['id']}/anulacion", {"motivo": "Fin de la prueba"})
+
+
+class Inventario(EscenarioInventario):
+    def setUp(self):
+        super().setUp()
+        self.pagina.goto(self.base + "/productos", wait_until="networkidle")
+        self.campo("Buscar en el catálogo").fill(self.nombre)
 
     def test_edicion_abierta_antes_de_vender_no_repone_stock(self):
         self.boton("Editar " + self.nombre).click()
@@ -147,3 +158,200 @@ class Inventario(unittest.TestCase):
         self.assertEqual(len(self.envios), 2)
         self.assertEqual(self.envios[0], self.envios[1])
         self.assertEqual(self.solicitar(self.ruta)["stockActual"], 6.125)
+
+
+class DisponibilidadPos(EscenarioInventario):
+    def ir_al_pos(self):
+        self.pagina.goto(self.base + "/pos", wait_until="networkidle")
+        self.campo("Buscar artículo").fill(self.nombre)
+
+    def combo(self, nombre, componentes):
+        self.solicitar("combos", {
+            "nombre": nombre, "precioFinal": 30,
+            "items": [{"productoId": p, "cantidad": c} for p, c in componentes],
+        })
+        return self.boton("Agregar " + nombre)
+
+    def test_reserva_y_consumo_conjunto_de_producto_y_combo(self):
+        doble = self.combo("Doble " + self.nombre, [(self.producto, 2)])
+        self.vender("AL_ENTREGAR", 3)
+        self.ir_al_pos()
+        unidad = self.boton("Agregar " + self.nombre)
+        expect(unidad).to_contain_text("Disponible 2")
+        expect(doble).to_contain_text("Disponible 1")
+        unidad.click()
+        doble.click()
+        aviso = self.pagina.get_by_role("alert")
+        expect(aviso).to_contain_text(self.nombre + " · Disponible 2 · En ticket 3 · Faltante 1")
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+        self.campo("Modalidad").select_option("AL_ENTREGAR")
+        registrar = self.boton("Registrar pedido")
+        expect(registrar).to_be_disabled()
+        self.campo("Cantidad").nth(1).fill("0.5")
+        expect(aviso).to_have_count(0)
+        expect(registrar).to_be_enabled()
+        self.campo("Cantidad").nth(0).fill("1.001")
+        expect(aviso).to_contain_text("Faltante 0.001")
+        expect(registrar).to_be_disabled()
+        self.boton("Quitar línea").first.click()
+        expect(aviso).to_have_count(0)
+        expect(registrar).to_be_enabled()
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+
+    def test_agotados_visibles_y_bloqueados_hasta_reponer(self):
+        doble = self.combo("Doble " + self.nombre, [(self.producto, 2)])
+        self.vender("AL_ENTREGAR", 5)
+        self.ir_al_pos()
+        unidad = self.boton("Agregar " + self.nombre)
+        for tarjeta in (unidad, doble):
+            expect(tarjeta).to_be_visible()
+            expect(tarjeta).to_contain_text("Agotado")
+            expect(tarjeta).to_be_disabled()
+        self.solicitar(self.ruta + "/ajustes", {"tipo": "ENTRADA", "cantidad": 2, "motivo": "Reposición"})
+        self.boton("Actualizar stock").click()
+        expect(unidad).to_contain_text("Disponible 2")
+        expect(doble).to_contain_text("Disponible 1")
+        expect(unidad).to_be_enabled()
+        expect(doble).to_be_enabled()
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 5)
+
+    def test_revalidar_antes_de_cobrar_o_pedir_frena_venta_sin_enviarla(self):
+        self.abrir_caja()
+        self.ir_al_pos()
+        self.boton("Agregar " + self.nombre).click()
+        self.campo("Cantidad").fill("5")
+        envios = []
+        self.pagina.on("request", lambda r: envios.append(r.url)
+                       if r.method == "POST" and r.url.endswith("/ventas") else None)
+        for modalidad, accion, saldo in [
+            ("INMEDIATO", "Continuar al cobro", 4),
+            ("AL_ENTREGAR", "Registrar pedido", 3),
+        ]:
+            with self.subTest(modalidad=modalidad):
+                self.campo("Modalidad").select_option(modalidad)
+                self.solicitar(self.ruta + "/ajustes", {"tipo": "SALIDA", "cantidad": 1, "motivo": "Merma"})
+                boton = self.boton(accion)
+                expect(boton).to_be_enabled()
+                boton.click()
+                expect(self.pagina.get_by_role("alert")).to_contain_text(f"Disponible {saldo} · En ticket {saldo + 1} · Faltante 1")
+                expect(self.dialogo).to_have_count(0)
+                expect(boton).to_be_disabled()
+                self.campo("Cantidad").fill(str(saldo))
+                expect(boton).to_be_enabled()
+        self.assertEqual(envios, [])
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 0)
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+        with self.pagina.expect_response(lambda r: r.url.endswith("/ventas") and r.request.method == "POST") as venta:
+            self.boton("Registrar pedido").click()
+        self.assertEqual(venta.value.status, 201)
+        pedido = venta.value.json()["id"]
+        self.addCleanup(self.solicitar, f"ventas/{pedido}/anulacion", {"motivo": "Fin de la prueba"})
+        self.assertEqual(len(envios), 1)
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 3)
+
+    def test_receta_fraccionaria_y_productos_sin_control(self):
+        def crear(nombre, stock, control):
+            return self.solicitar("productos", {
+                "nombre": nombre + self.nombre, "categoriaId": self.categoria, "precioFinal": 2,
+                "controlaStock": control, "stockActual": stock, "stockMinimo": 0,
+            })["id"]
+
+        leche = crear("Leche ", 0.251, True)
+        agua = crear("Agua ", 0, False)
+        mixto = self.combo("Latte " + self.nombre, [(self.producto, 1.5), (leche, 0.125), (agua, 1)])
+        libre = self.combo("Libre " + self.nombre, [(agua, 2)])
+        self.vender("AL_ENTREGAR", 3)
+        self.ir_al_pos()
+        expect(libre).to_be_enabled()
+        expect(libre).not_to_contain_text("Disponible")
+        # Solo los múltiplos de 0.008 dejan ambos consumos en milésimas exactas.
+        expect(mixto).to_contain_text("Disponible 1.328")
+        mixto.click()
+        self.campo("Cantidad").fill("1.333")
+        expect(self.pagina.get_by_role("alert")).to_contain_text("3 decimales")
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+        self.campo("Cantidad").fill("1.328")
+        expect(self.pagina.get_by_role("alert")).to_have_count(0)
+        self.boton("Continuar al cobro").click()
+        self.boton("Confirmar cobro").click()
+        expect(self.dialogo).to_contain_text("Venta registrada")
+        self.boton("Finalizar").click()
+        expect(mixto).to_contain_text("Agotado")
+        expect(mixto).to_be_disabled()
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["disponible"], 0.008)
+        self.assertEqual(self.solicitar(f"productos/{leche}")["stockActual"], 0.085)
+        self.assertEqual(self.solicitar(f"productos/{agua}")["stockActual"], 0)
+
+    def test_actualizar_tras_ajuste_externo_conserva_el_ticket(self):
+        self.abrir_caja()
+        self.ir_al_pos()
+        unidad = self.boton("Agregar " + self.nombre)
+        unidad.click()
+        self.campo("Cantidad").fill("3")
+        self.pagina.locator("summary").click()
+        self.campo("Nota").fill("Sin azúcar")
+        self.solicitar(self.ruta + "/ajustes", {"tipo": "SALIDA", "cantidad": 3.125, "motivo": "Merma"})
+        self.boton("Actualizar stock").click()
+        expect(unidad).to_contain_text("Disponible 1.875")
+        expect(self.campo("Cantidad")).to_have_value("3")
+        expect(self.campo("Nota")).to_have_value("Sin azúcar")
+        expect(self.pagina.get_by_role("alert")).to_contain_text("Faltante 1.125")
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+
+    def test_conflicto_en_el_cobro_actualiza_stock_sin_perder_la_linea(self):
+        self.abrir_caja()
+        self.ir_al_pos()
+        unidad = self.boton("Agregar " + self.nombre)
+        unidad.click()
+        self.boton("Continuar al cobro").click()
+        expect(self.dialogo).to_be_visible()
+        self.solicitar(self.ruta + "/ajustes", {"tipo": "SALIDA", "cantidad": 4.5, "motivo": "Merma"})
+        with self.pagina.expect_response(lambda r: r.url.endswith("/ventas") and r.request.method == "POST") as venta:
+            self.boton("Confirmar cobro").click()
+        self.assertEqual(venta.value.status, 409)
+        self.assertEqual(venta.value.json()["codigo"], "STOCK_INSUFICIENTE")
+        expect(self.dialogo).to_have_count(0)
+        expect(unidad).to_contain_text("Disponible 0.5")
+        expect(self.campo("Cantidad")).to_have_value("1")
+        expect(self.pagina.get_by_text("Faltante 0.5", exact=False)).to_be_visible()
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+        self.assertEqual(self.solicitar(self.ruta)["stockActual"], 0.5)
+
+    def test_corte_al_consultar_stock_no_genera_venta_ni_reintento(self):
+        self.abrir_caja()
+        self.ir_al_pos()
+        self.boton("Agregar " + self.nombre).click()
+        self.campo("Cantidad").fill("1.125")
+        self.campo("Modalidad").select_option("AL_ENTREGAR")
+        envios = []
+        self.pagina.on("request", lambda r: envios.append(r.url)
+                       if r.method == "POST" and r.url.endswith("/ventas") else None)
+        self.pagina.route("**/catalogo/disponibilidad", lambda ruta: ruta.abort(), times=1)
+        self.boton("Registrar pedido").click()
+        expect(self.pagina.get_by_role("alert")).to_contain_text("No se pudo conectar")
+        expect(self.campo("Cantidad")).to_have_value("1.125")
+        expect(self.boton("Verificar venta")).to_have_count(0)
+        self.boton("Reintentar").click()
+        expect(self.pagina.get_by_role("alert")).to_have_count(0)
+        expect(self.boton("Registrar pedido")).to_be_enabled()
+        expect(self.campo("Cantidad")).to_have_value("1.125")
+        self.assertEqual(envios, [])
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 0)
+
+    def test_tarjeta_y_ticket_sin_desborde_con_nombres_largos(self):
+        nombre = self.nombre + "x" * 64
+        self.solicitar("productos", {
+            "nombre": nombre, "categoriaId": self.categoria, "precioFinal": 99999999.99,
+            "controlaStock": True, "stockActual": 999999999.999, "stockMinimo": 0,
+        })
+        self.abrir_caja()
+        self.ir_al_pos()
+        tarjeta = self.boton("Agregar " + nombre)
+        tarjeta.click()
+        expect(tarjeta).to_contain_text("Disponible 999999999.999")
+        for ancho in (1440, 1024, 390, 320):
+            with self.subTest(ancho=ancho):
+                self.pagina.set_viewport_size({"width": ancho, "height": 830})
+                self.assertLessEqual(tarjeta.evaluate("e => e.scrollWidth - e.clientWidth"), 0)
+                self.assertLessEqual(self.pagina.locator("html").evaluate("e => e.scrollWidth - e.clientWidth"), 0)

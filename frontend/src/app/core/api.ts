@@ -66,8 +66,12 @@ export class Api {
     this.articulos.invalidar();
     if (notificar) this.cambios?.postMessage('actualizar');
   }
-  catalogo() {
+  catalogo(actualizar = false) {
+    if (actualizar) this.articulos.invalidar();
     return this.articulos.obtener(() => this.leer<D.CatalogoActivoResponseDTO>('catalogo/activo'));
+  }
+  disponibilidad() {
+    return this.leer<D.DisponibilidadResponseDTO>('catalogo/disponibilidad');
   }
   productosPagina(pagina: number, tamano: number, texto: string, soloBajo: boolean) {
     return this.leer<D.Pagina<D.ProductoResponseDTO>>('productos', { pagina, tamano, texto, soloBajo: String(soloBajo) });
