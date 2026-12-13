@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js';
-import type { CatalogoActivoResponseDTO, ComboItemResponseDTO, DisponibilidadResponseDTO } from '../../core/dto';
+import type {
+  CatalogoActivoResponseDTO, ComboItemResponseDTO, DisponibilidadResponseDTO, ReferenciaModificadorRequestDTO,
+} from '../../core/dto';
 
 export interface Articulo {
   id: number;
@@ -14,7 +16,7 @@ export interface Articulo {
 export interface Linea {
   articulo: Articulo;
   cantidad: number | null;
-  modificadores: number[];
+  modificadores: ReferenciaModificadorRequestDTO[];
   nota: string;
 }
 

@@ -183,17 +183,30 @@
           @if (f.hasError('decimales', 'cantidad' + i)) {
             <p class="alerta error" role="alert">La cantidad admite hasta 3 decimales.</p>
           }
+          @for (m of l.modificadores; track m.id) {
+            @if (cambioIndicacion(m)) {
+              <div class="alerta error" role="alert">
+                <span>«{{ m.nombre }}» cambió o dejó de estar disponible. Quita la indicación y revisa el pedido.</span>
+                <button type="button" [attr.aria-label]="'Quitar ' + m.nombre" (click)="quitarIndicacion(l, m.id)">
+                  Quitar indicación
+                </button>
+              </div>
+            } @else {
+              <small class="indicacion">{{ m.nombre }}</small>
+            }
+          }
           <details>
             <summary>Nota y modificadores</summary>
             <label>Nota<input [name]="'nota' + i" maxlength="250" [(ngModel)]="l.nota" /></label>
-            @if (mods.length) {
-              <label
-                >Modificadores<select aria-label="Modificadores" multiple [name]="'mods' + i" [(ngModel)]="l.modificadores">
+            @if (mods.length && !hayCambios(l)) {
+              <label>Modificadores
+                <select aria-label="Modificadores" multiple [name]="'mods' + i"
+                        [compareWith]="mismaIndicacion" [(ngModel)]="l.modificadores">
                   @for (m of mods; track m.id) {
-                    <option [ngValue]="m.id">{{ m.nombre }}</option>
+                    <option [ngValue]="m">{{ m.nombre }}</option>
                   }
-                </select></label
-              >
+                </select>
+              </label>
             }
           </details>
         </article>
@@ -295,8 +308,14 @@
     </div>
     @for (l of v.detalles; track l.id) {
       <div class="par">
-        <span>{{ l.cantidad }} × {{ l.nombre }}</span
-        ><b>{{ negocio.moneda(l.importe, v.moneda) }}</b>
+        <span class="detalle-ticket">
+          {{ l.cantidad }} × {{ l.nombre }}
+          @for (m of l.modificadores; track m.id) {
+            <small>{{ m.nombre }}</small>
+          }
+          @if (l.nota) { <small>{{ l.nota }}</small> }
+        </span>
+        <b>{{ negocio.moneda(l.importe, v.moneda) }}</b>
       </div>
     }
     <div class="par total">

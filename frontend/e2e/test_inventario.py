@@ -358,13 +358,18 @@ class DisponibilidadPos(EscenarioInventario):
 
 
 class CambiosDuranteCobro(EscenarioInventario):
-    def abrir_cobro(self, articulo):
+    def preparar_linea(self, articulo, indicaciones=()):
         self.abrir_caja()
         self.pagina.goto(self.base + "/pos", wait_until="networkidle")
         self.campo("Buscar artículo").fill(articulo)
         self.boton("Agregar " + articulo).click()
         self.pagina.locator("summary").click()
         self.campo("Nota").fill("Sin azúcar")
+        if indicaciones:
+            self.pagina.get_by_role("listbox", name="Modificadores").select_option(label=list(indicaciones))
+
+    def abrir_cobro(self, articulo, indicaciones=()):
+        self.preparar_linea(articulo, indicaciones)
         self.boton("Continuar al cobro").click()
         expect(self.boton("Confirmar cobro")).to_be_visible()
 
@@ -409,6 +414,60 @@ class CambiosDuranteCobro(EscenarioInventario):
         self.assertEqual((venta.json()["total"], venta.json()["vuelto"]), (15, 0))
         self.assertEqual(self.solicitar(self.ruta)["stockActual"], 4)
         self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 115)
+
+    def test_renombrar_durante_el_cobro_exige_revisar_solo_la_indicacion_afectada(self):
+        anterior = "Sin leche " + self.nombre
+        vigente = "Para llevar " + self.nombre
+        mod = self.solicitar("modificadores", {"nombre": anterior})
+        otro = self.solicitar("modificadores", {"nombre": vigente})
+        self.abrir_cobro(self.nombre, [anterior, vigente])
+        self.actualizar(f"modificadores/{mod['id']}", {"nombre": "Con leche " + self.nombre})
+        intento = self.comprobar_rechazo("MODIFICADOR_MODIFICADO")
+        referencias = intento.post_data_json["detalles"][0]["referencia"]["modificadores"]
+        self.assertEqual(referencias, [{"id": mod["id"], "nombre": anterior}, {"id": otro["id"], "nombre": vigente}])
+        expect(self.boton("Continuar al cobro")).to_be_disabled()
+        self.boton("Quitar " + anterior).click()
+        expect(self.pagina.locator("select[multiple] option:checked")).to_have_text([vigente])
+        self.boton("Continuar al cobro").click()
+        respuesta = self.confirmar(201)
+        self.assertNotEqual(respuesta.request.headers["idempotency-key"], intento.headers["idempotency-key"])
+        linea = respuesta.json()["detalles"][0]
+        self.assertEqual(linea["modificadores"], [{"id": otro["id"], "nombre": vigente}])
+        expect(self.dialogo).to_contain_text(vigente)
+        expect(self.dialogo).to_contain_text("Sin azúcar")
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 118)
+        self.assertEqual(self.solicitar(self.ruta)["stockActual"], 4)
+
+    def test_baja_antes_del_pedido_impide_enviar_el_combo_hasta_revisar_la_indicacion(self):
+        nombre = "Doble " + self.nombre
+        self.solicitar("combos", {"nombre": nombre, "precioFinal": 30,
+                       "items": [{"productoId": self.producto, "cantidad": 2}]})
+        anterior = "Frío " + self.nombre
+        mod = self.solicitar("modificadores", {"nombre": anterior})
+        self.preparar_linea(nombre, [anterior])
+        self.campo("Modalidad").select_option("AL_ENTREGAR")
+        self.campo("Cantidad").fill("2")
+        self.pagina.locator("summary").click()
+        baja = self.api.delete(f"/api/v1/modificadores/{mod['id']}", headers={"Authorization": "Bearer " + self.token})
+        self.assertEqual(baja.status, 204)
+        envios = []
+        self.pagina.on("request", lambda r: envios.append(r) if r.method == "POST" and r.url.endswith("/ventas") else None)
+        self.boton("Registrar pedido").click()
+        expect(self.pagina.get_by_role("alert")).to_contain_text(anterior)
+        expect(self.boton("Registrar pedido")).to_be_disabled()
+        self.assertEqual(envios, [])
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 0)
+        self.boton("Quitar " + anterior).click()
+        with self.pagina.expect_response(lambda r: r.url.endswith("/ventas") and r.request.method == "POST") as r:
+            self.boton("Registrar pedido").click()
+        self.assertEqual(r.value.status, 201)
+        pedido = r.value.json()
+        self.addCleanup(self.solicitar, f"ventas/{pedido['id']}/anulacion", {"motivo": "Fin de la prueba"})
+        self.assertEqual(len(envios), 1)
+        linea = pedido["detalles"][0]
+        self.assertEqual((linea["modificadores"], linea["cantidad"], linea["nota"]), ([], 2, "Sin azúcar"))
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 4)
+        self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
 
     def test_cambio_de_receta_sin_cambiar_precio_no_consume_stock_extra(self):
         datos = {"nombre": "Doble " + self.nombre, "precioFinal": 30,

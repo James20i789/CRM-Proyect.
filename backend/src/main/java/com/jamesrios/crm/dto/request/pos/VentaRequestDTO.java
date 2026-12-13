@@ -13,7 +13,7 @@ public record VentaRequestDTO(
         @NotNull List<@NotNull @Valid VentaPagoRequestDTO> pagos,
         @Valid @JsonInclude(JsonInclude.Include.NON_NULL) CondicionesVentaRequestDTO condiciones) {
 
-    // Omitir los campos nuevos cuando son nulos conserva la huella de los reintentos de Fase 14.
+    // Omitir los campos nuevos cuando son nulos conserva la huella de los reintentos anteriores.
     @JsonIgnore
     @AssertTrue(message = "Envíe condiciones, cajaId y referencias de todas las líneas juntos")
     public boolean isRevisionCompleta() {
@@ -23,5 +23,19 @@ public record VentaRequestDTO(
             if (detalle != null && (detalle.referencia() == null) != (condiciones == null)) return false;
         }
         return true;
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "Incluya los modificadores de referencia en todas las líneas o en ninguna")
+    public boolean isRevisionModificadoresCompleta() {
+        if (detalles == null) return true;
+        boolean conReferencia = false;
+        boolean sinReferencia = false;
+        for (var detalle : detalles) {
+            if (detalle == null || detalle.referencia() == null) continue;
+            if (detalle.referencia().modificadores() == null) sinReferencia = true;
+            else conReferencia = true;
+        }
+        return !(conReferencia && sinReferencia);
     }
 }

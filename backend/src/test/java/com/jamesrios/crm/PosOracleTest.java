@@ -160,6 +160,64 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void cambioDeIndicacionEnSegundaLineaRevierteReservasYPermiteCorregir() throws Exception {
+        abrir();
+        long p = producto(12, 4);
+        modificador = insertar.insertar("insert into MODIFICADOR(NOMBRE,ACTIVO) values (?,1)", prefijo);
+        var dto = conReferencia(p, 12, "INMEDIATO");
+        var primera = dto.withObject("/detalles/0");
+        primera.putArray("modificadores").add(modificador);
+        primera.withObject("/referencia").putArray("modificadores").addObject()
+                .put("id", modificador).put("nombre", prefijo);
+        var segunda = primera.deepCopy().put("nota", "Para llevar");
+        var seleccion = segunda.withObject("/referencia/modificadores/0");
+        seleccion.put("nombre", "Indicación anterior");
+        dto.withArray("detalles").add(segunda);
+        dto.withObject("/condiciones").put("total", 24);
+        pagos(dto, pago("EFECTIVO", 24));
+        var antes = conteos();
+        String llave = clave();
+        var error = enviar(post(API + "ventas"), dto, 409, llave);
+        assertThat(error.path("codigo").asText()).isEqualTo("MODIFICADOR_MODIFICADO");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(disponible(p)).isEqualByComparingTo("4");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrada").value(false));
+
+        seleccion.put("nombre", prefijo);
+        var venta = enviar(post(API + "ventas"), dto, 201, llave);
+        assertThat(venta.at("/detalles/1/nota").asText()).isEqualTo("Para llevar");
+        assertThat(venta.at("/detalles/1/modificadores/0/nombre").asText()).isEqualTo(prefijo);
+        db.update("update MODIFICADOR set ACTIVO=0 where ID=?", modificador);
+        assertThat(enviar(post(API + "ventas"), dto, 201, llave)).isEqualTo(venta);
+        seleccion.put("nombre", "Otra indicación");
+        assertThat(enviar(post(API + "ventas"), dto, 409, llave).path("codigo").asText())
+                .isEqualTo("CLAVE_REUTILIZADA");
+        assertThat(stock(p)).isEqualByComparingTo("2");
+        dinero(leer("cajas/abierta"), "esperado", "124");
+    }
+
+    @Test
+    void bajaDeModificadorRechazaElPedidoSinReservarYRespetaElContratoAnterior() throws Exception {
+        abrir();
+        long p = producto(18, 5);
+        modificador = insertar.insertar("insert into MODIFICADOR(NOMBRE,ACTIVO) values (?,0)", prefijo);
+        var dto = conReferencia(p, 18, "AL_ENTREGAR");
+        var linea = dto.withObject("/detalles/0");
+        linea.putArray("modificadores").add(modificador);
+        var referencia = linea.withObject("/referencia");
+        referencia.putArray("modificadores").addObject().put("id", modificador).put("nombre", prefijo);
+        var antes = conteos();
+        assertThat(enviar(post(API + "ventas"), dto, 409, clave()).path("codigo").asText())
+                .isEqualTo("MODIFICADOR_MODIFICADO");
+        referencia.remove("modificadores");
+        enviar(post(API + "ventas"), dto, 404, clave());
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(disponible(p)).isEqualByComparingTo("5");
+    }
+
+    @Test
     void recetaConMismoPrecioSeVerificaPorProductoYCantidadAntesDeReservar() throws Exception {
         abrir();
         long a = producto(12, 8), b = producto(15, 4);
@@ -503,7 +561,7 @@ class PosOracleTest extends ClaveJwtPrueba {
         mesa = insertar.insertar("insert into MESA(NOMBRE,ACTIVO) values (?,1)", prefijo);
         assertThat(leer("mesas").path("items").findValues("id").stream().map(JsonNode::asLong))
                 .contains(mesa);
-        var dto = solicitud(a, "AL_ENTREGAR");
+        var dto = conReferencia(a, 118, "AL_ENTREGAR");
         dto.withObject("/cabecera").put("canal", "MESA").put("mesaId", mesa);
         var linea = (ObjectNode) dto.at("/detalles/0");
         linea.remove("productoId");
@@ -511,8 +569,12 @@ class PosOracleTest extends ClaveJwtPrueba {
                 .put("nota", "sin sal")
                 .putArray("modificadores")
                 .add(modificador);
+        var referencia = linea.withObject("/referencia");
+        referencia.withArray("receta").addObject().put("productoId", a).put("cantidad", 2);
+        referencia.putArray("modificadores").addObject().put("id", modificador).put("nombre", prefijo);
         var pedido = enviar(post(API + "ventas"), dto, 201, clave());
         long id = pedido.path("id").asLong();
+        enviar(put(API + "modificadores/" + modificador), nodo().put("nombre", prefijo + "Nuevo"), 200, clave());
         assertThat(stock(a)).isEqualByComparingTo("8");
         assertThat(disponible(a)).isEqualByComparingTo("6");
         assertThat(
@@ -534,10 +596,10 @@ class PosOracleTest extends ClaveJwtPrueba {
         config.remove("id");
         config.put("tasaImpuesto", 0);
         enviar(put(API + "configuracion-negocio"), config, 200, clave());
-        assertThat(
-                        leer("comandas").get("items").findValues("pedidoId").stream()
-                                .map(JsonNode::asLong))
-                .contains(id);
+        var comanda = leer("comandas").get("items").findParents("pedidoId").stream()
+                .filter(c -> c.path("pedidoId").asLong() == id).findFirst().orElseThrow();
+        assertThat(comanda.at("/detalles/0/nota").asText()).isEqualTo("sin sal");
+        assertThat(comanda.at("/detalles/0/modificadores/0/nombre").asText()).isEqualTo(prefijo);
         estado(id, "LISTO", 409);
         entregar(id);
         var cobrada = enviar(post(API + "ventas/" + id + "/cobro"), salida, 200, clave());

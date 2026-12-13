@@ -19,6 +19,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F13 · Inventario | Entradas y salidas justificadas, reservas protegidas e historial paginado por producto | Disponible |
 | F14 · Disponibilidad en el POS | Stock disponible por producto, cálculo de combos y revisión del consumo conjunto del ticket | Disponible |
 | F15 · Confirmación del ticket | Verificación de precios, recetas, impuestos y puntos dentro de la transacción de venta | Disponible |
+| F16 · Indicaciones del pedido | Detección de modificadores renombrados o dados de baja, corrección por línea y conservación de las indicaciones en el ticket | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -124,12 +125,25 @@ La SPA envía estos datos de comprobación en `POST /api/v1/ventas`, tanto para 
 | `cabecera.cajaId` | Caja abierta en la que se preparó el ticket. |
 | `condiciones` | Moneda, tasa de impuesto, total mostrado, indicador de puntos y sus equivalencias. Las reglas de puntos se contrastan cuando hay cliente registrado. |
 | `detalles[].referencia` | Nombre y precio unitario de la línea. Para un producto se envía `receta: []`. Para un combo se incluye cada `productoId` con la cantidad por combo, sin repetir productos. |
+| `detalles[].referencia.modificadores` | Lista de pares `id` y `nombre` que vio el operador al seleccionar las indicaciones. Se envía `[]` si la línea no tiene modificadores. |
 
 Una revisión incompleta devuelve `400`. Un cambio de artículo, condiciones o total devuelve `409` con `ARTICULO_MODIFICADO`, `CONDICIONES_MODIFICADAS` o `TOTAL_MODIFICADO`. La transacción revierte también las reservas de líneas anteriores. Después de un rechazo confirmado, corregir y enviar el ticket constituye un nuevo intento. Si se perdió la respuesta, consulta primero la clave original.
 
 Los pedidos ya registrados mantienen el precio y la receta congelados. Un reintento idéntico ya confirmado recupera su respuesta original aunque haya cambiado el catálogo.
 
 **Actualización desde Fase 14.** Despliega primero la API y después la SPA. No hay cambios de esquema. Para conservar los reintentos previos, la API admite solicitudes que omiten tanto `condiciones` como `referencia`. Esos clientes siguen usando los valores vigentes en Oracle y deben actualizarse para detectar diferencias con el ticket mostrado. La [colección HTTP de Fase 15](backend/http/fase-15.http) reproduce la bajada de precio, comprueba el rechazo y cierra la caja después de un único cobro corregido.
+
+#### Indicaciones que cambian antes de registrar el pedido
+
+Si el cajero elige «Sin azúcar» y otra terminal cambia la indicación a «Con azúcar», el POS conserva el texto elegido. Al actualizar el catálogo o continuar con el ticket, señala la línea afectada incluso con el apartado de notas cerrado. El operador puede quitar esa indicación, revisar la selección con el cliente y elegir otra. Se conservan la cantidad, la nota y los demás modificadores.
+
+- La SPA envía los IDs en `detalles[].modificadores` y los nombres seleccionados en `detalles[].referencia.modificadores`. Cada ID debe aparecer una sola vez en ambas listas. El orden puede variar. Una selección incompleta, repetida o con referencias solo en algunas líneas devuelve `400 VALIDACION`.
+- Si el cambio ocurre después de abrir el cobro, el servidor bloquea las filas en Oracle y comprueba el nombre y el estado activo. Una diferencia devuelve `409 MODIFICADOR_MODIFICADO` y revierte la operación completa, incluidas las reservas previas del mismo ticket. Se aplica al cobro inmediato y al pedido con pago al entregar.
+- Una vez registrado el pedido, la comanda, el cobro y la recuperación del ticket muestran las indicaciones guardadas. Cualquier cambio posterior en el catálogo afecta a selecciones nuevas.
+
+**Actualización desde Fase 15.** Despliega la API y después la SPA. No se requiere migración de Oracle. Para conservar la huella de los reintentos de Fase 15, la API acepta que se omita `referencia.modificadores` en todo el ticket. Esas solicitudes solo incluyen los IDs y no permiten comparar el nombre seleccionado. Actualiza todos los terminales para activar la comprobación.
+
+La [colección HTTP de Fase 16](backend/http/fase-16.http) reproduce un cambio durante el cobro. Verifica que el intento rechazado no figure en la caja, registra una única venta corregida y cierra con 118 y diferencia cero.
 
 #### Operaciones
 
@@ -358,7 +372,7 @@ Las [pruebas de inventario](frontend/e2e/test_inventario.py) mantienen abierta u
 
 En el POS se verifican el bloqueo de agotados, la reposición, el consumo compartido entre productos y combos y las fracciones de receta. Ante una salida externa se comprueba que el navegador detiene ambas modalidades antes de enviar la venta y acepta el ticket corregido una sola vez. También se simulan un corte al consultar existencias y un conflicto durante el cobro. El catálogo y el ticket se comprueban en pantallas de 320 a 1440 píxeles.
 
-La clase `CambiosDuranteCobro` de las pruebas de inventario modifica el precio, la receta o la tasa de impuesto desde otra sesión mientras el cajero tiene abierto el cobro. Comprueba el rechazo, el saldo de caja, las existencias y el registro posterior del ticket revisado.
+La clase `CambiosDuranteCobro` de las pruebas de inventario modifica el precio, la receta, la tasa de impuesto o una indicación desde otra sesión mientras el cajero tiene abierto el cobro. Comprueba el rechazo, el saldo de caja, las existencias y el registro posterior del ticket revisado. También da de baja un modificador de un combo antes de registrar el pedido. La prueba de [recuperación de venta](frontend/e2e/test_recuperacion_venta.py) verifica que, tras perder la respuesta y cambiar el catálogo, se recuperen la nota y la indicación originales sin repetir el cobro.
 
 ## Respaldo y recuperación de Oracle
 

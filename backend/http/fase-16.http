@@ -1,0 +1,107 @@
+@baseUrl = http://localhost:8080/api/v1
+@lote = indicaciones-01
+
+# REST Client. ADMIN en esquema de pruebas con la semilla inicial (PEN, impuesto 0 y puntos desactivados).
+# Empezar con caja cerrada y cambiar el lote en cada recorrido. Se espera un 409 en el primer cobro.
+
+### Crear categoría
+# @name categoria
+POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Bebidas {{lote}}"}
+
+### Dar de alta el producto al precio que verá el cajero
+# @name producto
+POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoria.response.body.$.id}},"precioFinal":18,"controlaStock":true,"stockActual":5,"stockMinimo":1}
+
+### Seleccionar esta indicación en el ticket
+# @name indicacion
+POST {{baseUrl}}/modificadores
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Sin azúcar {{lote}}"}
+
+### Abrir caja con 100
+# @name caja
+POST {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-abrir
+Content-Type: application/json
+
+{"montoInicial":100}
+
+### Otra terminal cambia el significado de la indicación
+PUT {{baseUrl}}/modificadores/{{indicacion.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Con azúcar {{lote}}"}
+
+### El ticket anterior debe recibir 409 MODIFICADOR_MODIFICADO
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-anterior
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"INMEDIATO"},
+  "condiciones":{"moneda":"PEN","tasaImpuesto":0,"total":18,"usaPuntos":false},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1,"nota":"Servir frío",
+    "modificadores":[{{indicacion.response.body.$.id}}],
+    "referencia":{"nombre":"Café {{lote}}","precioUnitario":18,"receta":[],
+      "modificadores":[{"id":{{indicacion.response.body.$.id}},"nombre":"Sin azúcar {{lote}}"}]}}],
+  "pagos":[{"metodo":"EFECTIVO","recibido":18}]
+}
+
+### No se registró la operación
+GET {{baseUrl}}/ventas/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-anterior
+
+### Deben quedar cinco unidades disponibles
+GET {{baseUrl}}/productos/{{producto.response.body.$.id}}/ajustes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### El cajero confirma con el cliente, retira la indicación y mantiene la nota
+# @name venta
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-revisado
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"INMEDIATO"},
+  "condiciones":{"moneda":"PEN","tasaImpuesto":0,"total":18,"usaPuntos":false},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1,"nota":"Servir frío",
+    "modificadores":[],
+    "referencia":{"nombre":"Café {{lote}}","precioUnitario":18,"receta":[],"modificadores":[]}}],
+  "pagos":[{"metodo":"EFECTIVO","recibido":18}]
+}
+
+### El ticket conserva la nota y no incluye la indicación retirada
+GET {{baseUrl}}/ventas/{{venta.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Deben quedar cuatro unidades disponibles
+GET {{baseUrl}}/productos/{{producto.response.body.$.id}}/ajustes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Comprobar el esperado de 118
+# @name arqueo
+GET {{baseUrl}}/cajas/{{caja.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Cerrar la caja con diferencia cero
+POST {{baseUrl}}/cajas/{{caja.response.body.$.id}}/cierre
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cierre
+Content-Type: application/json
+
+{"contado":118,"revisionLibro":{{arqueo.response.body.$.revisionLibro}}}

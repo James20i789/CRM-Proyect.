@@ -116,6 +116,16 @@
 .linea details label {
   margin-top: 6px;
 }
+.indicacion,
+.detalle-ticket {
+  overflow-wrap: anywhere;
+}
+.indicacion {
+  display: block;
+  margin-top: 4px;
+  color: var(--verde);
+  font-weight: 600;
+}
 .cobrar {
   width: 100%;
   margin-top: 12px;

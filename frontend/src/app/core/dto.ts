@@ -448,6 +448,12 @@ export interface ReferenciaArticuloRequestDTO {
   nombre: string;
   precioUnitario: number;
   receta: ComboItemRequestDTO[];
+  modificadores?: ReferenciaModificadorRequestDTO[] | null;
+}
+
+export interface ReferenciaModificadorRequestDTO {
+  id: number;
+  nombre: string;
 }
 
 export interface CondicionesVentaRequestDTO {

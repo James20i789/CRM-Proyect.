@@ -110,13 +110,28 @@ public class InventarioPosService {
                         precio,
                         importe,
                         linea.nota());
-        if (linea.modificadores() != null) {
-            for (long modificadorId : linea.modificadores()) {
-                var mod = modificadores.bloquearActivo(modificadorId, "modificador");
-                detalles.modificador(id, mod.getId(), mod.getNombre());
+        guardarModificadores(id, linea);
+        return id;
+    }
+
+    private void guardarModificadores(long detalle, VentaDetalleRequestDTO linea) {
+        if (linea.modificadores() == null || linea.modificadores().isEmpty()) return;
+        var esperados = new HashMap<Long, String>();
+        if (linea.referencia() != null && linea.referencia().modificadores() != null) {
+            for (var seleccionado : linea.referencia().modificadores()) {
+                esperados.put(seleccionado.id(), seleccionado.nombre());
             }
         }
-        return id;
+        for (long id : linea.modificadores()) {
+            var mod = modificadores.bloquear(id).filter(Modificador::isActivo);
+            if (!esperados.isEmpty() && (mod.isEmpty() || !mod.get().getNombre().equals(esperados.get(id)))) {
+                throw new ConflictoNegocioException(
+                        "MODIFICADOR_MODIFICADO",
+                        "Cambió una indicación del ticket. Revisa los modificadores antes de continuar.");
+            }
+            var activo = mod.orElseThrow(() -> new RecursoAusenteException("modificador", id));
+            detalles.modificador(detalle, id, activo.getNombre());
+        }
     }
 
     private void reservarProducto(long detalle, Producto producto, BigDecimal unidades) {

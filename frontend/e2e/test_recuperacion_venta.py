@@ -72,18 +72,21 @@ class RecuperacionVenta(unittest.TestCase):
         if peticion.method == "GET" and peticion.url.endswith("/api/v1/ventas/confirmacion"):
             self.consultas.append(peticion.headers["idempotency-key"])
 
-    def cobrar_con_corte(self, corte):
+    def cobrar_con_corte(self, corte, indicacion=None):
         self.pagina.route("**/api/v1/ventas", corte, times=1)
         self.boton("Agregar " + self.nombre).click()
         nota = "Preferencia " + uuid4().hex
         self.pagina.locator("summary").click()
         self.pagina.get_by_label("Nota", exact=True).fill(nota)
+        if indicacion:
+            self.pagina.get_by_role("listbox", name="Modificadores").select_option(label=indicacion)
         self.boton("Continuar al cobro").click()
         self.boton("Confirmar cobro").click()
         expect(self.boton("Verificar venta")).to_be_visible()
         self.assertEqual(len(self.envios), 1)
         self.assertEqual(self.envios[0][1]["detalles"][0]["nota"], nota)
         self.assertFalse(self.pagina.evaluate("n => JSON.stringify(sessionStorage).includes(n)", nota))
+        return nota
 
     def verificar_un_cobro(self):
         self.assertEqual(self.leer(f"cajas/{self.caja_id}")["esperado"], 118)
@@ -101,7 +104,14 @@ class RecuperacionVenta(unittest.TestCase):
             tickets.append(respuesta.json()["ticket"])
             ruta.abort()
 
-        self.cobrar_con_corte(cortar_despues_de_confirmar)
+        nombre = "Sin hielo " + uuid4().hex[:10]
+        mod = self.crear("modificadores", {"nombre": nombre})
+        self.boton("Actualizar stock").click()
+        expect(self.pagina.get_by_text("Disponibilidad actualizada.", exact=True)).to_be_visible()
+        nota = self.cobrar_con_corte(cortar_despues_de_confirmar, nombre)
+        cambio = self.api.put(f"/api/v1/modificadores/{mod['id']}", data={"nombre": "Nuevo " + nombre},
+                              headers=self.headers)
+        self.assertEqual(cambio.status, 200)
         self.pagina.route("**/api/v1/ventas/confirmacion", lambda ruta: ruta.abort(), times=1)
         self.pagina.reload(wait_until="networkidle")
         expect(self.boton("Verificar venta")).to_be_visible()
@@ -110,6 +120,8 @@ class RecuperacionVenta(unittest.TestCase):
         dialogo = self.pagina.get_by_role("dialog")
         expect(dialogo.get_by_role("heading")).to_have_text("Registro recuperado")
         expect(dialogo).to_contain_text(tickets[0])
+        expect(dialogo.get_by_text(nombre, exact=True)).to_be_visible()
+        expect(dialogo.get_by_text(nota, exact=True)).to_be_visible()
         self.boton("Finalizar").click()
         self.pagina.reload(wait_until="networkidle")
         expect(self.boton("Agregar " + self.nombre)).to_be_visible()

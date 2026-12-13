@@ -161,7 +161,40 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
         }
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.schemas.VentaRequestDTO.properties.condiciones").exists())
-                .andExpect(jsonPath("$.components.schemas.VentaDetalleRequestDTO.properties.referencia").exists());
+                .andExpect(jsonPath("$.components.schemas.VentaDetalleRequestDTO.properties.referencia").exists())
+                .andExpect(jsonPath("$.components.schemas.ReferenciaArticuloRequestDTO.properties.modificadores").exists())
+                .andExpect(jsonPath("$.components.schemas.ReferenciaModificadorRequestDTO.properties.nombre.maxLength")
+                        .value(80));
+    }
+
+    @Test
+    void referenciasDeModificadoresDebenCoincidirConLosIdsDeCadaLinea() throws Exception {
+        String venta = """
+                {"cabecera":{"cajaId":1,"modalidad":"AL_ENTREGAR","canal":"MOSTRADOR"},
+                 "detalles":[{"productoId":7,"cantidad":1,"modificadores":[3],
+                   "referencia":{"nombre":"Café","precioUnitario":20,"receta":[],
+                     "modificadores":[{"id":3,"nombre":"Sin azúcar"}]}}],
+                 "pagos":[],"condiciones":{"moneda":"PEN","tasaImpuesto":0,"total":20,"usaPuntos":false}}
+                """;
+        String indicacion = "{\"id\":3,\"nombre\":\"Sin azúcar\"}";
+        String sinRevision = """
+                {"productoId":8,"cantidad":1,"modificadores":[4],
+                 "referencia":{"nombre":"Té","precioUnitario":0,"receta":[]}}
+                """;
+        for (String invalida : java.util.List.of(
+                venta.replace(indicacion, ""),
+                venta.replace(indicacion, "null"),
+                venta.replace(indicacion, indicacion + "," + indicacion),
+                venta.replace("[3]", "[3,4]"),
+                venta.replace("[3]", "[4]"),
+                venta.replace("[3]", "null"),
+                venta.replace("Sin azúcar", " "),
+                venta.replace("Sin azúcar", "a".repeat(81)),
+                venta.replace("\"detalles\":[", "\"detalles\":[" + sinRevision + ","))) {
+            mvc.perform(post("/api/v1/ventas").header("Idempotency-Key", "prueba")
+                            .contentType(MediaType.APPLICATION_JSON).content(invalida))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("VALIDACION"));
+        }
     }
 
     @Test

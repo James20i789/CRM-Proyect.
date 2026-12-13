@@ -35,4 +35,16 @@ public record VentaDetalleRequestDTO(
     public boolean isModificadoresValidos() {
         return modificadores == null || new HashSet<>(modificadores).size() == modificadores.size();
     }
+
+    @JsonIgnore
+    @AssertTrue(message = "La referencia debe incluir una vez cada modificador seleccionado")
+    public boolean isReferenciaModificadoresValida() {
+        if (referencia == null || referencia.modificadores() == null) return true;
+        var pendientes = new HashSet<Long>();
+        if (modificadores != null) pendientes.addAll(modificadores);
+        for (var indicado : referencia.modificadores()) {
+            if (indicado == null || !pendientes.remove(indicado.id())) return false;
+        }
+        return pendientes.isEmpty();
+    }
 }

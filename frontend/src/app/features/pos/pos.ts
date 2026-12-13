@@ -39,7 +39,8 @@ export class Pos extends Vista implements OnInit {
   }
   clientes: D.ClientePos[] = [];
   mesas: D.MesaResponseDTO[] = [];
-  mods: D.ModificadorResponseDTO[] = [];
+  mods: D.ReferenciaModificadorRequestDTO[] = [];
+  private nombresVigentes = new Map<number, string>();
   lineas: Linea[] = [];
   clienteId: number | null = null;
   mesaId: number | null = null;
@@ -141,7 +142,9 @@ export class Pos extends Vista implements OnInit {
     );
   }
   private aplicarCatalogo(catalogo: D.CatalogoActivoResponseDTO, saldos: D.DisponibilidadResponseDTO) {
-    this.mods = catalogo.modificadores;
+    // Actualizar el catálogo no debe cambiar el texto que el operador ya seleccionó.
+    this.mods = catalogo.modificadores.map(({ id, nombre }) => ({ id, nombre }));
+    this.nombresVigentes = new Map(this.mods.map((m) => [m.id, m.nombre]));
     this.inventario = new Disponibilidad(catalogo, saldos);
     this.revisarStock();
   }
@@ -160,6 +163,22 @@ export class Pos extends Vista implements OnInit {
 
   revisarStock() {
     this.avisosStock = this.inventario?.revisar(this.lineas) ?? [];
+  }
+
+  mismaIndicacion(a: D.ReferenciaModificadorRequestDTO, b: D.ReferenciaModificadorRequestDTO) {
+    return a.id === b.id && a.nombre === b.nombre;
+  }
+
+  cambioIndicacion(m: D.ReferenciaModificadorRequestDTO) {
+    return this.nombresVigentes.get(m.id) !== m.nombre;
+  }
+
+  hayCambios(linea: Linea) {
+    return linea.modificadores.some((m) => this.cambioIndicacion(m));
+  }
+
+  quitarIndicacion(linea: Linea, id: number) {
+    linea.modificadores = linea.modificadores.filter((m) => m.id !== id);
   }
 
   quitar(indice: number) {
@@ -226,18 +245,20 @@ export class Pos extends Vista implements OnInit {
       this.listo &&
       this.caja !== null &&
       this.lineas.length > 0 &&
-      this.avisosStock.length === 0 &&
+      !this.requiereRevision &&
       !this.excedeBruto &&
       this.total >= 0 &&
       !this.guardando()
     );
   }
+  private get requiereRevision() {
+    return this.avisosStock.length > 0 || this.lineas.some((l) => this.hayCambios(l));
+  }
   siguiente() {
     if (!this.puedeRegistrar) return;
     return this.escribir(async () => {
       await this.consultarStock();
-      // Otro operador puede haber reservado unidades desde la última edición del ticket.
-      if (this.vida.destroyed || this.avisosStock.length > 0) return;
+      if (this.vida.destroyed || this.requiereRevision) return;
       if (this.modalidad === 'INMEDIATO') this.pagando = true;
       else await this.crearVenta([]);
     });
@@ -277,10 +298,11 @@ export class Pos extends Vista implements OnInit {
         comboId: l.articulo.tipo === 'combo' ? l.articulo.id : null,
         cantidad: l.cantidad!,
         nota: l.nota,
-        modificadores: [...l.modificadores],
+        modificadores: l.modificadores.map((m) => m.id),
         referencia: {
           nombre: l.articulo.nombre,
           precioUnitario: l.articulo.precio,
+          modificadores: [...l.modificadores],
           receta: l.articulo.tipo === 'combo'
             ? l.articulo.componentes.map(({ productoId, cantidad }) => ({ productoId, cantidad }))
             : [],
@@ -327,7 +349,8 @@ export class Pos extends Vista implements OnInit {
       this.pagando = false;
       const perfil = await this.negocio.cargar();
       if (!perfil.usaPuntos) this.puntos = 0;
-    } else if (codigo === 'ARTICULO_MODIFICADO' || codigo === 'STOCK_INSUFICIENTE' || error.status === 404) {
+    } else if (codigo === 'ARTICULO_MODIFICADO' || codigo === 'MODIFICADOR_MODIFICADO' ||
+               codigo === 'STOCK_INSUFICIENTE' || error.status === 404) {
       this.pagando = false;
       await this.consultarStock();
     }
