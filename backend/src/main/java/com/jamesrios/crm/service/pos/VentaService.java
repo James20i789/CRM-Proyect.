@@ -69,6 +69,7 @@ public class VentaService {
             throw new ConflictoNegocioException(
                     "PAGO_ANTICIPADO", "En esta modalidad los pagos se registran al entregar.");
         }
+        if (canje > 0) cobros.validarCanje(h.clienteId(), canje);
         var pedido =
                 pedidos.saveAndFlush(
                         new Pedido(
@@ -148,8 +149,7 @@ public class VentaService {
     }
 
     public VentaResponseDTO cobrar(long id, VentaCobroRequestDTO dto) {
-        var p = pedido(id);
-        cajas.bloquearAbierta(p.getCajaId());
+        var p = bloquearParaLiquidacion(id);
         if (p.getEstadoServicio() != EstadoServicio.ENTREGADO
                 || ventas.findByPedidoId(id).isPresent()) {
             throw new ConflictoNegocioException(
@@ -166,8 +166,7 @@ public class VentaService {
     }
 
     public VentaResponseDTO anular(long id, VentaAnulacionRequestDTO dto) {
-        var p = pedido(id);
-        cajas.bloquearAbierta(p.getCajaId());
+        var p = bloquearParaLiquidacion(id);
         if (p.getEstadoServicio() == EstadoServicio.ANULADO) {
             throw new ConflictoNegocioException("YA_ANULADO", "La operación ya está anulada.");
         }
@@ -180,6 +179,17 @@ public class VentaService {
         }
         p.anular(motivo);
         return consulta.respuesta(p);
+    }
+
+    // El mismo orden de bloqueo que al registrar. Un cliente dado de baja conserva su historial.
+    private Pedido bloquearParaLiquidacion(long id) {
+        var p = pedido(id);
+        cajas.bloquearAbierta(p.getCajaId());
+        if (p.getClienteId() != null) {
+            clientes.bloquear(p.getClienteId())
+                    .orElseThrow(() -> new RecursoAusenteException("cliente", p.getClienteId()));
+        }
+        return p;
     }
 
     private Pedido pedido(long id) {

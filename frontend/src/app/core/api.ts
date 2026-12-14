@@ -165,7 +165,9 @@ export class Api {
     return this.leer<D.Pagina<D.VentaResponseDTO>>('ventas', f);
   }
   cajaPos() { return this.leer<{ id: number | null }>('salon/caja'); }
-  clientesPos() { return this.leer<{ items: D.ClientePos[] }>('salon/clientes'); }
+  clientesPos(clienteId?: number) {
+    return this.leer<D.ClientesPos>('salon/clientes', { clienteId });
+  }
   entregas() { return this.leer<{ items: D.Entrega[] }>('salon/entregas'); }
   entregar(id: number) { return this.comando<D.EstadoPedido>('salon/pedidos/' + id + '/entrega', {}, 'PATCH'); }
   cocina() { return this.leer<{ items: D.ComandaCocina[] }>('cocina/comandas'); }

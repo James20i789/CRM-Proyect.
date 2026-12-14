@@ -4,6 +4,7 @@ import com.jamesrios.crm.dto.request.pos.VentaEstadoRequestDTO;
 import com.jamesrios.crm.dto.response.pos.OperacionSalonDTO.*;
 import com.jamesrios.crm.entity.pos.EstadoServicio;
 import com.jamesrios.crm.service.pos.*;
+import io.swagger.v3.oas.annotations.Operation;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -36,8 +37,9 @@ public class OperacionSalonController {
     }
 
     @GetMapping("/salon/clientes")
-    public Clientes clientes() {
-        return salon.clientes();
+    @Operation(summary = "Listar clientes del POS o consultar el saldo actual de un cliente por ID")
+    public Clientes clientes(@RequestParam(required = false) @Positive Long clienteId) {
+        return salon.clientes(clienteId);
     }
 
     @GetMapping("/salon/entregas")

@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import Decimal from 'decimal.js';
@@ -11,6 +11,7 @@ import { Pago } from '../../shared/pago';
 import { Dialogo } from '../../shared/dialogo';
 import { Decimales } from '../../shared/decimales';
 import { EstadoVista } from '../../shared/estado';
+import { SaldoPuntos } from '../../shared/saldo-puntos';
 import { AuthService } from '../../core/auth';
 import { Articulo, Disponibilidad, Linea } from './disponibilidad';
 import { IntentoPendiente, rechazoConfirmado } from '../../core/intento-pendiente';
@@ -22,7 +23,7 @@ interface BorradorVenta {
 }
 
 @Component({
-  imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales],
+  imports: [FormsModule, RouterLink, Icono, Pago, Dialogo, EstadoVista, Decimales, SaldoPuntos],
   templateUrl: './pos.html',
   styleUrl: './pos.css',
 })
@@ -51,6 +52,7 @@ export class Pos extends Vista implements OnInit {
   grupo = '';
   descuento: number | null = 0;
   puntos: number | null = 0;
+  private readonly puntosCliente = viewChild(SaldoPuntos);
   pagando = false;
   resultado?: D.VentaResponseDTO;
   listo = false;
@@ -239,6 +241,13 @@ export class Pos extends Vista implements OnInit {
     this.puntos = 0;
     this.direccion = this.clientes.find((c) => c.id === this.clienteId)?.direccion ?? '';
   }
+  get canjeSinSaldo() {
+    const canje = this.puntos ?? 0;
+    if (canje <= 0) return false;
+    const panel = this.puntosCliente();
+    const saldo = panel?.saldo();
+    return !saldo || panel?.clienteId() !== this.clienteId || canje > saldo.saldoDisponible;
+  }
   get puedeRegistrar() {
     return (
       this.revision === 'normal' &&
@@ -252,12 +261,12 @@ export class Pos extends Vista implements OnInit {
     );
   }
   private get requiereRevision() {
-    return this.avisosStock.length > 0 || this.lineas.some((l) => this.hayCambios(l));
+    return this.canjeSinSaldo || this.avisosStock.length > 0 || this.lineas.some((l) => this.hayCambios(l));
   }
   siguiente() {
     if (!this.puedeRegistrar) return;
     return this.escribir(async () => {
-      await this.consultarStock();
+      await Promise.all([this.consultarStock(), this.puntos ? this.puntosCliente()?.actualizar() : undefined]);
       if (this.vida.destroyed || this.requiereRevision) return;
       if (this.modalidad === 'INMEDIATO') this.pagando = true;
       else await this.crearVenta([]);
@@ -345,7 +354,10 @@ export class Pos extends Vista implements OnInit {
 
   private async revisarRechazo(error: HttpErrorResponse) {
     const codigo = error.error?.codigo;
-    if (codigo === 'CONDICIONES_MODIFICADAS' || codigo === 'TOTAL_MODIFICADO') {
+    if (codigo === 'PUNTOS_INSUFICIENTES') {
+      this.pagando = false;
+      await this.puntosCliente()?.actualizar();
+    } else if (codigo === 'CONDICIONES_MODIFICADAS' || codigo === 'TOTAL_MODIFICADO') {
       this.pagando = false;
       const perfil = await this.negocio.cargar();
       if (!perfil.usaPuntos) this.puntos = 0;

@@ -4,11 +4,12 @@ import { Dialogo } from '../../shared/dialogo';
 import { mensajeError } from '../../shared/vista';
 import { Icono } from '../../shared/icono';
 import { EstadoVista } from '../../shared/estado';
+import { SaldoPuntos } from '../../shared/saldo-puntos';
 import * as D from '../../core/dto';
 import { segmentos, Segmento } from '../../core/api';
 import { Paginador, VistaPaginada } from '../../shared/paginador';
 @Component({
-  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista],
+  imports: [Paginador, FormsModule, Dialogo, Icono, EstadoVista, SaldoPuntos],
   templateUrl: './clientes.html',
   styleUrl: './clientes.css',
 })

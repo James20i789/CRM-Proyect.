@@ -695,6 +695,128 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void elPedidoReservaSoloUnaVezYElCobroConsumeSoloSuPropioCanje() throws Exception {
+        abrir();
+        long premio = producto(8, 3);
+        var pedido = conCanje(premio, "AL_ENTREGAR", 8);
+        var antes = conteos();
+        assertThat(enviar(post(API + "ventas"), pedido, 409, clave()).path("codigo").asText())
+                .isEqualTo("PUNTOS_INSUFICIENTES");
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(disponible(premio)).isEqualByComparingTo("3");
+        verificarPuntos(0, 0);
+
+        long origen = acumularDiezPuntos();
+        String llave = clave();
+        var registro = enviar(post(API + "ventas"), pedido, 201, llave);
+        assertThat(enviar(post(API + "ventas"), pedido, 201, llave)).isEqualTo(registro);
+        long id = registro.get("id").asLong();
+        verificarPuntos(10, 8);
+        assertThat(disponible(premio)).isEqualByComparingTo("2");
+        entregar(id);
+        var reservado = conteos();
+        var otra = conCanje(premio, "INMEDIATO", 8);
+        assertThat(enviar(post(API + "ventas"), otra, 409, clave()).path("codigo").asText())
+                .isEqualTo("PUNTOS_INSUFICIENTES");
+        var rechazo = enviar(post(API + "ventas/" + origen + "/anulacion"), motivo(), 409, clave());
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("PUNTOS_RESERVADOS");
+        assertThat(conteos()).isEqualTo(reservado);
+        assertThat(leer("ventas/" + origen).path("estadoCobro").asText()).isEqualTo("PAGADO");
+        verificarPuntos(10, 8);
+
+        String cobro = clave();
+        var sinPago = nodo();
+        pagos(sinPago);
+        String ruta = API + "ventas/" + id + "/cobro";
+        var ticket = enviar(post(ruta), sinPago, 200, cobro);
+        assertThat(enviar(post(ruta), sinPago, 200, cobro)).isEqualTo(ticket);
+        dinero(ticket, "total", "0");
+        verificarPuntos(2, 0);
+        assertThat(stock(premio)).isEqualByComparingTo("2");
+        assertThat(numero("select count(*) from MOV_PUNTOS where CLIENTE_ID=? and TIPO='CANJE'", cliente)).isOne();
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        verificarPuntos(10, 0);
+        assertThat(stock(premio)).isEqualByComparingTo("3");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void cobroFallidoConservaLaReservaYCancelarLiberaSinCrearMovimientos() throws Exception {
+        abrir();
+        acumularDiezPuntos();
+        long p = producto(18, 4);
+        var dto = conCanje(p, "AL_ENTREGAR", 8);
+        long id = enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+        entregar(id);
+        var antes = conteos();
+        var pagoParcial = nodo();
+        pagos(pagoParcial, pago("EFECTIVO", 1));
+        var rechazo = enviar(post(API + "ventas/" + id + "/cobro"), pagoParcial, 409, clave());
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("PAGO_INSUFICIENTE");
+        assertThat(conteos()).isEqualTo(antes);
+        verificarPuntos(10, 8);
+        assertThat(stock(p)).isEqualByComparingTo("4");
+        assertThat(disponible(p)).isEqualByComparingTo("3");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        verificarPuntos(10, 0);
+        assertThat(disponible(p)).isEqualByComparingTo("4");
+        assertThat(numero("select count(*) from MOV_PUNTOS where CLIENTE_ID=?", cliente)).isOne();
+    }
+
+    @Test
+    void dosTerminalesNoPuedenReservarOchoPuntosCadaUnaConUnSaldoDeDiez() throws Exception {
+        abrir();
+        acumularDiezPuntos();
+        long p = producto(8, 4);
+        String solicitud = conCanje(p, "AL_ENTREGAR", 8).toString();
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> reservar = () -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                var respuesta = mvc.perform(post(API + "ventas").header("Idempotency-Key", clave())
+                                .contentType(MediaType.APPLICATION_JSON).content(solicitud))
+                        .andReturn().getResponse();
+                if (respuesta.getStatus() == 409) {
+                    assertThat(json.readTree(respuesta.getContentAsByteArray()).path("codigo").asText())
+                            .isEqualTo("PUNTOS_INSUFICIENTES");
+                }
+                return respuesta.getStatus();
+            };
+            var a = hilos.submit(reservar);
+            var b = hilos.submit(reservar);
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        verificarPuntos(10, 8);
+        assertThat(disponible(p)).isEqualByComparingTo("3");
+        assertThat(numero("select count(*) from MOV_PUNTOS where CLIENTE_ID=?", cliente)).isOne();
+        assertThat(numero("select count(*) from PEDIDO where CLIENTE_ID=? and PUNTOS_CANJE>0", cliente)).isOne();
+    }
+
+    @Test
+    void pedidoAnteriorSinRespaldoNoPuedeSobregirarElSaldoAlCobrar() throws Exception {
+        abrir();
+        long p = producto(8, 2);
+        var dto = solicitud(p, "AL_ENTREGAR");
+        long id = enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+        // Reproduce un pedido aceptado en F17 cuando aún no se validaba el canje al registrar.
+        db.update("update PEDIDO set PUNTOS_CANJE=8 where ID=?", id);
+        entregar(id);
+        var antes = conteos();
+        var sinPago = nodo();
+        pagos(sinPago);
+        var respuesta = enviar(post(API + "ventas/" + id + "/cobro"), sinPago, 409, clave());
+        assertThat(respuesta.path("codigo").asText()).isEqualTo("RESERVA_SIN_SALDO");
+        assertThat(conteos()).isEqualTo(antes);
+        verificarPuntos(0, 8);
+        assertThat(stock(p)).isEqualByComparingTo("2");
+        assertThat(disponible(p)).isOne();
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        verificarPuntos(0, 0);
+    }
+
+    @Test
     void canjePosteriorPermiteReversionConSaldoNegativo() throws Exception {
         abrir();
         long p = producto(118, 4), premio = producto(10, 3);
@@ -1303,6 +1425,27 @@ class PosOracleTest extends ClaveJwtPrueba {
     private BigDecimal stock(long p) {
         return db.queryForObject(
                 "select STOCK_ACTUAL from PRODUCTO where ID=?", BigDecimal.class, p);
+    }
+
+    private long acumularDiezPuntos() throws Exception {
+        var dto = solicitud(producto(118, 2), "INMEDIATO");
+        pagos(dto, pago("TRANSFERENCIA", 118));
+        return enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+    }
+
+    private ObjectNode conCanje(long productoId, String modalidad, int puntos) {
+        var dto = solicitud(productoId, modalidad);
+        dto.withObject("/cabecera").put("puntosCanje", puntos);
+        return dto;
+    }
+
+    private void verificarPuntos(long acumulado, long reservado) throws Exception {
+        var datos = leer("salon/clientes?clienteId=" + cliente);
+        assertThat(datos.at("/items/0/id").longValue()).isEqualTo(cliente);
+        var puntos = datos.get("puntos");
+        assertThat(puntos.get("saldoAcumulado").longValue()).isEqualTo(acumulado);
+        assertThat(puntos.get("saldoReservado").longValue()).isEqualTo(reservado);
+        assertThat(puntos.get("saldoDisponible").longValue()).isEqualTo(acumulado - reservado);
     }
 
     private BigDecimal metrica(String campo) {

@@ -533,6 +533,15 @@ export interface VentaResponseDTO {
 }
 
 export type ClientePos = Pick<ClienteResponseDTO, 'id' | 'nombre' | 'direccion'>;
+export interface PuntosCliente {
+  saldoAcumulado: number;
+  saldoReservado: number;
+  saldoDisponible: number;
+}
+export interface ClientesPos {
+  items: ClientePos[];
+  puntos?: PuntosCliente;
+}
 export type ComandaCocina = Pick<ComandaResponseDTO, 'pedidoId' | 'mesaId' | 'canal' | 'estadoServicio'> & {
   detalles: Pick<VentaDetalleResponseDTO, 'id' | 'nombre' | 'cantidad' | 'nota' | 'modificadores'>[];
 };

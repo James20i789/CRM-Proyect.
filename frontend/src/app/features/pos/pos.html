@@ -242,6 +242,12 @@
       @if (f.hasError('decimales', 'puntos')) {
         <p class="alerta error" role="alert">Los puntos se canjean en números enteros.</p>
       }
+      @if (negocio.perfil()?.usaPuntos && clienteId) {
+        <app-saldo-puntos [clienteId]="clienteId" #resumen />
+        @if (canjeSinSaldo && resumen.saldo()) {
+          <p class="alerta error" role="alert">El canje supera el saldo disponible. Reduce los puntos o actualiza el saldo.</p>
+        }
+      }
       <div class="totales seccion">
         <div>
           <span>Bruto</span><b>{{ negocio.moneda(bruto.toNumber()) }}</b>

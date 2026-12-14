@@ -8,26 +8,34 @@ import com.jamesrios.crm.repository.pos.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @Transactional(readOnly = true)
 public class SalonService {
     private final CajaRepository cajas;
     private final ClienteRepository clientes;
     private final PedidoRepository pedidos;
+    private final FidelizacionRepository fidelizacion;
 
     public SalonService(
-            CajaRepository cajas, ClienteRepository clientes, PedidoRepository pedidos) {
+            CajaRepository cajas, ClienteRepository clientes, PedidoRepository pedidos,
+            FidelizacionRepository fidelizacion) {
         this.cajas = cajas;
         this.clientes = clientes;
         this.pedidos = pedidos;
+        this.fidelizacion = fidelizacion;
     }
 
     public CajaActual cajaActual() {
         return new CajaActual(cajas.findByEstado("ABIERTA").map(Caja::getId).orElse(null));
     }
 
-    public Clientes clientes() {
-        return new Clientes(clientes.contactosPos());
+    public Clientes clientes(Long clienteId) {
+        if (clienteId == null) return new Clientes(clientes.contactosPos(), null);
+        var cliente = clientes.activo(clienteId, "cliente");
+        var contacto = new ClientePos(cliente.getId(), cliente.getNombre(), cliente.getDireccion());
+        return new Clientes(List.of(contacto), fidelizacion.puntos(clienteId));
     }
 
     public Entregas entregas() {

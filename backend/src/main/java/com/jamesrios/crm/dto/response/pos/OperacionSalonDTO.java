@@ -1,5 +1,7 @@
 package com.jamesrios.crm.dto.response.pos;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.jamesrios.crm.entity.pos.*;
 
 import java.math.BigDecimal;
@@ -12,7 +14,15 @@ public final class OperacionSalonDTO {
 
     public record ClientePos(long id, String nombre, String direccion) {}
 
-    public record Clientes(List<ClientePos> items) {}
+    public record PuntosCliente(long saldoAcumulado, long saldoReservado) {
+        @JsonProperty("saldoDisponible")
+        public long saldoDisponible() {
+            return saldoAcumulado - saldoReservado;
+        }
+    }
+
+    public record Clientes(
+            List<ClientePos> items, @JsonInclude(JsonInclude.Include.NON_NULL) PuntosCliente puntos) {}
 
     public record Entrega(long pedidoId, Canal canal, Long mesaId, String direccionEntrega) {}
 

@@ -34,10 +34,19 @@ public class CobroService {
         this.inventario = inventario;
     }
 
-    public void cobrar(Pedido p, List<VentaPagoRequestDTO> pagos, ImportesVenta importes) {
-        if (p.getPuntosCanje() > 0 && crm.saldo(p.getClienteId()) < p.getPuntosCanje()) {
+    public void validarCanje(long clienteId, long canje) {
+        if (canje > crm.puntos(clienteId).saldoDisponible()) {
             throw new ConflictoNegocioException(
-                    "PUNTOS_INSUFICIENTES", "El cliente no tiene puntos suficientes.");
+                    "PUNTOS_INSUFICIENTES", "El canje supera los puntos disponibles del cliente.");
+        }
+    }
+
+    public void cobrar(Pedido p, List<VentaPagoRequestDTO> pagos, ImportesVenta importes) {
+        // El pedido al entregar ya está incluido en el reservado. No descontarlo dos veces.
+        if (p.getModalidad() == Modalidad.AL_ENTREGAR && p.getPuntosCanje() > 0
+                && crm.puntos(p.getClienteId()).saldoDisponible() < 0) {
+            throw new ConflictoNegocioException(
+                    "RESERVA_SIN_SALDO", "El saldo ya no cubre los puntos reservados. Revisa los pedidos del cliente.");
         }
         if (pagos.isEmpty() && importes.total().signum() != 0) {
             throw new ConflictoNegocioException(
@@ -86,10 +95,18 @@ public class CobroService {
     }
 
     public void anularVenta(Venta v, String motivo) {
+        long neto = v.getClienteId() == null ? 0 : crm.puntosNetos(v.getId());
+        if (neto > 0) {
+            var puntos = crm.puntos(v.getClienteId());
+            if (puntos.saldoReservado() > 0 && puntos.saldoDisponible() < neto) {
+                throw new ConflictoNegocioException(
+                        "PUNTOS_RESERVADOS", "La anulación dejaría sin respaldo el canje de un pedido pendiente.");
+            }
+        }
         v.anular(motivo);
         ventas.flush();
         inventario.reponer(v.getId());
         caja.revertir(v.getId(), motivo);
-        crm.revertir(v);
+        crm.revertir(v, neto);
     }
 }

@@ -493,3 +493,56 @@ class CambiosDuranteCobro(EscenarioInventario):
         venta = self.confirmar(201).json()
         self.assertEqual((venta["tasaImpuesto"], venta["total"]), (tasa, 18))
         self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 118)
+
+    def test_reserva_simultanea_bloquea_el_segundo_canje_y_anular_libera_el_saldo(self):
+        config = self.solicitar("configuracion-negocio")
+        del config["id"]
+        self.addCleanup(self.actualizar, "configuracion-negocio", config)
+        self.actualizar("configuracion-negocio", {
+            **config, "usaPuntos": True, "gastoPorPunto": 1.80, "valorPunto": 1, "tasaImpuesto": 0,
+        })
+        cliente = self.solicitar("clientes", {"nombre": self.nombre})["id"]
+        caja = self.abrir_caja()
+        cabecera = {"cajaId": caja, "clienteId": cliente, "canal": "MOSTRADOR"}
+        detalles = [{"productoId": self.producto, "cantidad": 1}]
+        self.pagina.goto(self.base + "/pos", wait_until="networkidle")
+        self.boton("Agregar " + self.nombre).click()
+        self.campo("Cliente").select_option(label=self.nombre)
+        self.campo("Modalidad").select_option("AL_ENTREGAR")
+        self.campo("Puntos a canjear").fill("8")
+        saldos = self.pagina.locator("app-saldo-puntos dd")
+        expect(saldos).to_have_text(["0", "0", "0"])
+        expect(self.boton("Registrar pedido")).to_be_disabled()
+
+        self.solicitar("ventas", {
+            "cabecera": {**cabecera, "modalidad": "INMEDIATO"}, "detalles": detalles,
+            "pagos": [{"metodo": "TRANSFERENCIA", "recibido": 18}],
+        })
+        self.boton("Actualizar puntos").click()
+        expect(saldos).to_have_text(["10", "0", "10"])
+        self.campo("Modalidad").select_option("INMEDIATO")
+        self.boton("Continuar al cobro").click()
+        expect(self.campo("Importe recibido")).to_have_value("10")
+        pedido = self.solicitar("ventas", {
+            "cabecera": {**cabecera, "modalidad": "AL_ENTREGAR", "puntosCanje": 8},
+            "detalles": detalles, "pagos": [],
+        })
+        try:
+            self.assertEqual(self.confirmar(409).json()["codigo"], "PUNTOS_INSUFICIENTES")
+            expect(self.dialogo).to_have_count(0)
+            expect(saldos).to_have_text(["10", "8", "2"])
+            expect(self.campo("Puntos a canjear")).to_have_value("8")
+            expect(self.boton("Continuar al cobro")).to_be_disabled()
+            self.assertEqual(self.solicitar("cajas/abierta")["esperado"], 100)
+            self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 1)
+
+            self.pagina.goto(self.base + "/clientes", wait_until="networkidle")
+            self.campo("Buscar cliente").fill(self.nombre)
+            self.boton("Buscar").click()
+            self.boton(self.nombre).click()
+            expect(saldos).to_have_text(["10", "8", "2"])
+        finally:
+            self.solicitar(f"ventas/{pedido['id']}/anulacion", {"motivo": "Cancelar reserva de prueba"})
+        self.boton("Actualizar puntos").click()
+        expect(saldos).to_have_text(["10", "0", "10"])
+        self.assertEqual(self.solicitar(self.ruta + "/ajustes")["reservado"], 0)

@@ -1,5 +1,6 @@
 package com.jamesrios.crm.repository.pos;
 
+import com.jamesrios.crm.dto.response.pos.OperacionSalonDTO.PuntosCliente;
 import com.jamesrios.crm.entity.pos.Venta;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,10 +14,20 @@ public class FidelizacionRepository {
         this.jdbc = jdbc;
     }
 
-    public long saldo(long cliente) {
+    // Un pedido reserva desde su alta hasta que se anula o se registra su venta.
+    // Ambas cifras se leen en una sola sentencia para compartir el mismo corte de Oracle.
+    public PuntosCliente puntos(long cliente) {
         return jdbc.queryForObject(
-                "select nvl(max(SALDO_PUNTOS),0) from CLIENTE_METRICA where CLIENTE_ID=?",
-                Long.class,
+                """
+                select nvl((select SALDO_PUNTOS from CLIENTE_METRICA where CLIENTE_ID=?), 0) ACUMULADO,
+                       nvl((select sum(p.PUNTOS_CANJE) from PEDIDO p
+                            where p.CLIENTE_ID=? and p.MODALIDAD='AL_ENTREGAR'
+                              and p.PUNTOS_CANJE>0 and p.ESTADO_SERVICIO<>'ANULADO'
+                              and not exists (select 1 from VENTA v where v.PEDIDO_ID=p.ID)), 0) RESERVADO
+                from DUAL
+                """,
+                (r, i) -> new PuntosCliente(r.getLong("ACUMULADO"), r.getLong("RESERVADO")),
+                cliente,
                 cliente);
     }
 
@@ -57,15 +68,13 @@ public class FidelizacionRepository {
                 puntos);
     }
 
-    public void revertir(Venta v) {
-        if (v.getClienteId() == null) {
-            return;
-        }
-        long neto =
-                jdbc.queryForObject(
-                        "select nvl(sum(PUNTOS),0) from MOV_PUNTOS where VENTA_ID=?",
-                        Long.class,
-                        v.getId());
+    public long puntosNetos(long ventaId) {
+        return jdbc.queryForObject("select nvl(sum(PUNTOS),0) from MOV_PUNTOS where VENTA_ID=?",
+                Long.class, ventaId);
+    }
+
+    public void revertir(Venta v, long neto) {
+        if (v.getClienteId() == null) return;
         jdbc.update(
                 """
                 insert into MOV_PUNTOS (CLIENTE_ID,VENTA_ID,ORIGEN_ID,TIPO,PUNTOS,FECHA)

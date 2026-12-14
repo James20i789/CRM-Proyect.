@@ -21,6 +21,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F15 · Confirmación del ticket | Verificación de precios, recetas, impuestos y puntos dentro de la transacción de venta | Disponible |
 | F16 · Indicaciones del pedido | Detección de modificadores renombrados o dados de baja, corrección por línea y conservación de las indicaciones en el ticket | Disponible |
 | F17 · Cobro al entregar | Recuperación por cuenta del comprobante original y reintento manual del mismo cobro tras un corte de red | Disponible |
+| F18 · Reserva de puntos | Protección de canjes simultáneos y consulta de saldos en el POS y la ficha del cliente | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -168,6 +169,16 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 **Servicio y cocina.** Con comanda habilitada, el recorrido es `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Con la comanda desactivada se permite la entrega directa. `estadoServicio` y `estadoCobro` permiten preparar un pedido ya pagado. La dirección de delivery se congela a partir de la petición o de la ficha del cliente.
 
 **Importes y fidelización.** El servidor redondea cada línea a dos decimales con `HALF_UP`. Del bruto resta el descuento manual y el valor del canje. El subtotal es el total dividido entre `1 + tasa/100`, redondeado a dos decimales. El impuesto es la diferencia. Por cada tramo completo de **subtotal sin impuesto después de descuentos** se gana un punto. Un ticket cubierto al 100 % se cierra con una lista vacía de pagos, conserva el canje y deja el cajón intacto.
+
+#### Reserva de puntos
+
+Con el programa activo, el POS y la ficha del cliente muestran el saldo acumulado, el reservado y el disponible. Si hay 10 puntos acumulados y se reservan 8, quedan 2 disponibles. La consulta `GET /api/v1/salon/clientes?clienteId=42` devuelve estos tres valores en `puntos` para el cliente seleccionado.
+
+Oracle bloquea la fila del cliente al validar el canje. El saldo disponible es el acumulado menos los puntos de pedidos `AL_ENTREGAR` sin cobrar ni anular. El cálculo incluye los pedidos pendientes anteriores a la actualización y usa las tablas existentes.
+
+- Un canje nuevo que supera el disponible devuelve `409 PUNTOS_INSUFICIENTES` antes de reservar stock.
+- Al cobrar, se descuenta el canje del acumulado y se extingue su reserva en la misma transacción. Si el cobro falla, se conserva la reserva. Cancelar el pedido sin cobrar la libera.
+- Si anular la venta que generó los puntos dejaría otra reserva sin respaldo, la API rechaza la anulación con `409 PUNTOS_RESERVADOS`. Si un pedido anterior ya carece de respaldo, el cobro devuelve `409 RESERVA_SIN_SALDO`. Revisa los pedidos pendientes y el saldo antes de reintentar.
 
 #### Cierre con movimientos simultáneos
 

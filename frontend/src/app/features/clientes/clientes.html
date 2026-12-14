@@ -151,12 +151,10 @@
           <div>
             <small>Compras</small><b>{{ f.compras }}</b>
           </div>
-          @if (negocio.perfil()?.usaPuntos) {
-            <div>
-              <small>Saldo de puntos</small><b>{{ f.saldoPuntos }}</b>
-            </div>
-          }
         </div>
+        @if (negocio.perfil()?.usaPuntos) {
+          <app-saldo-puntos [clienteId]="f.clienteId" />
+        }
         <div>
           <div class="par">
             <span>Última compra</span><b>{{ negocio.fecha(f.ultimaCompra) }}</b>
