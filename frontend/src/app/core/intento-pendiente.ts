@@ -18,11 +18,11 @@ export class IntentoPendiente<T> {
   private readonly dominio: string;
   private readonly texto = new TextEncoder();
 
-  constructor(private readonly auth: AuthService, operacion: 'venta' | 'movimiento' | 'ajuste') {
+  constructor(private readonly auth: AuthService, operacion: 'venta' | 'movimiento' | 'ajuste' | 'cobro') {
     const cuenta = auth.cuenta();
     if (!cuenta) throw new Error('Inicia sesión para revisar el intento.');
     this.espacio = 'agora.' + operacion + '.' + cuenta.id;
-    const modulo = { venta: 'pos', movimiento: 'caja', ajuste: 'inventario' }[operacion];
+    const modulo = { venta: 'pos', movimiento: 'caja', ajuste: 'inventario', cobro: 'cobro' }[operacion];
     this.dominio = 'agora/' + modulo + '/borrador/v1/';
   }
 

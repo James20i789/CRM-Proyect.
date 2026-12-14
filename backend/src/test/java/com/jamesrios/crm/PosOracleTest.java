@@ -317,6 +317,77 @@ class PosOracleTest extends ClaveJwtPrueba {
     }
 
     @Test
+    void cobroMixtoSeRecuperaSoloPorSuClaveYCuentaInclusoDespuesDelCierre() throws Exception {
+        abrir();
+        long p = producto(18, 5);
+        String registro = clave();
+        long id = enviar(post(API + "ventas"), solicitud(p, "AL_ENTREGAR"), 201, registro).get("id").asLong();
+        entregar(id);
+        String cobro = API + "ventas/" + id + "/cobro";
+        String confirmacion = API + "ventas/cobros/confirmacion";
+        String llave = clave();
+        var antes = conteos();
+        mvc.perform(get(confirmacion).header("Idempotency-Key", registro))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.venta").doesNotExist());
+        var cuerpo = nodo();
+        pagos(cuerpo, pago("EFECTIVO", 1));
+        enviar(post(cobro), cuerpo, 409, llave);
+        mvc.perform(get(confirmacion).header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrada").value(false));
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(stock(p)).isEqualByComparingTo("5");
+        assertThat(disponible(p)).isEqualByComparingTo("4");
+
+        pagos(cuerpo, pago("TARJETA", 10), pago("EFECTIVO", 12));
+        var ticket = enviar(post(cobro), cuerpo, 200, llave);
+        dinero(ticket, "vuelto", "4");
+        dinero(leer("cajas/abierta"), "esperado", "108");
+        cerrar(108, 200);
+        var despues = conteos();
+        rechazarOtraCuenta(get(confirmacion), llave);
+        mvc.perform(get(API + "ventas/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.venta").doesNotExist());
+        var resultado = mvc.perform(get(confirmacion).header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrada").value(true))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andReturn().getResponse();
+        assertThat(json.readTree(resultado.getContentAsByteArray()).get("venta")).isEqualTo(ticket);
+        assertThat(enviar(post(cobro), cuerpo, 200, llave)).isEqualTo(ticket);
+        assertThat(enviar(post(API + "ventas/" + (id + 1) + "/cobro"), cuerpo, 409, llave)
+                .path("codigo").asText()).isEqualTo("CLAVE_REUTILIZADA");
+        pagos(cuerpo, pago("EFECTIVO", 18));
+        assertThat(enviar(post(cobro), cuerpo, 409, llave).path("codigo").asText())
+                .isEqualTo("CLAVE_REUTILIZADA");
+        assertThat(conteos()).isEqualTo(despues);
+        assertThat(stock(p)).isEqualByComparingTo("4");
+        assertThat(metrica("NUM_COMPRAS")).isOne();
+    }
+
+    @Test
+    void cobroAnteriorAdmiteSoloElPostIdenticoDeLaCuentaOriginal() throws Exception {
+        abrir();
+        long p = producto(18, 5);
+        long id = enviar(post(API + "ventas"), solicitud(p, "AL_ENTREGAR"), 201, clave()).get("id").asLong();
+        entregar(id);
+        String ruta = API + "ventas/" + id + "/cobro";
+        String llave = clave();
+        var dto = nodo();
+        pagos(dto, pago("EFECTIVO", 18));
+        var ticket = enviar(post(ruta), dto, 200, llave);
+        var entrada = nodo().put("usuarioId", 1);
+        entrada.set("datos", dto);
+        var hash = java.security.MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(entrada));
+        db.update("update SOLICITUD_POS set OPERACION=?, HUELLA=? where CLAVE=?",
+                "COBRO/" + id, HexFormat.of().formatHex(hash), llave);
+        mvc.perform(get(API + "ventas/cobros/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.venta").doesNotExist());
+        rechazarOtraCuenta(post(ruta).contentType(MediaType.APPLICATION_JSON).content(dto.toString()), llave);
+        assertThat(enviar(post(ruta), dto, 200, llave)).isEqualTo(ticket);
+        dinero(leer("cajas/abierta"), "esperado", "118");
+        assertThat(stock(p)).isEqualByComparingTo("4");
+    }
+
+    @Test
     void lasClavesDeEstadoCobroYAnulacionTambienPertenecenAlOperador() throws Exception {
         abrir();
         long productoId = producto(18, 5);

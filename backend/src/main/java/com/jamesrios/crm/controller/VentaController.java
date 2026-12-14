@@ -91,8 +91,15 @@ public class VentaController {
                 () -> ventas.registrar(dto));
     }
 
-    // En pedidos existentes la operación identifica el pedido y la huella incluye al operador.
-    private record AccionPedido(long usuarioId, Object datos) {}
+    @GetMapping("/cobros/confirmacion")
+    @Operation(summary = "Recuperar el comprobante original de un cobro al entregar de la propia cuenta",
+            description = "Consulta la clave de POST /ventas/{id}/cobro. Un resultado negativo no autoriza "
+                    + "otro cobro. Revise el pedido y la caja antes de reenviar los mismos pagos con la misma clave.")
+    public ConfirmacionVentaResponseDTO confirmacionCobro(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave) {
+        return comandos.confirmacionCobro(clave, auth.cuenta(jwt).id());
+    }
 
     @PostMapping("/{id}/cobro")
     public VentaResponseDTO cobrar(
@@ -100,14 +107,12 @@ public class VentaController {
             @PathVariable @Positive long id,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String clave,
             @Valid @RequestBody VentaCobroRequestDTO dto) {
-        return comandos.ejecutar(
-                clave,
-                "COBRO/" + id,
-                new AccionPedido(auth.cuenta(jwt).id(), dto),
-                200,
-                VentaResponseDTO.class,
-                () -> ventas.cobrar(id, dto));
+        return comandos.ejecutarCobro(
+                clave, auth.cuenta(jwt).id(), id, dto, () -> ventas.cobrar(id, dto));
     }
+
+    // Estado y anulación conservan el ID del pedido en la operación y la cuenta en la huella.
+    private record AccionPedido(long usuarioId, Object datos) {}
 
     @PatchMapping("/{id}/estado")
     public VentaResponseDTO avanzar(

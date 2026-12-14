@@ -237,23 +237,32 @@ export class Api {
   }
   // El POS guarda la clave antes de transmitir, para conservarla al recargar la pestaña.
   vender(cuerpo: D.VentaRequestDTO, clave: string) {
+    return this.enviarVenta('ventas', cuerpo, clave);
+  }
+  cobrar(id: number, cuerpo: D.VentaCobroRequestDTO, clave: string) {
+    return this.enviarVenta('ventas/' + id + '/cobro', cuerpo, clave);
+  }
+  private enviarVenta(ruta: string, cuerpo: D.VentaRequestDTO | D.VentaCobroRequestDTO, clave: string) {
     return firstValueFrom(
-      this.http.post<D.VentaResponseDTO>(this.base + 'ventas', cuerpo, {
+      this.http.post<D.VentaResponseDTO>(this.base + ruta, cuerpo, {
         headers: { 'Idempotency-Key': clave },
       }),
     ).finally(() => this.invalidar());
   }
-  async confirmacionVenta(clave: string) {
+  confirmacionVenta(clave: string) {
+    return this.confirmacion('ventas/confirmacion', clave);
+  }
+  confirmacionCobro(clave: string) {
+    return this.confirmacion('ventas/cobros/confirmacion', clave);
+  }
+  private async confirmacion(ruta: string, clave: string) {
     const respuesta = await firstValueFrom(
-      this.http.get<D.ConfirmacionVentaResponseDTO>(this.base + 'ventas/confirmacion', {
+      this.http.get<D.ConfirmacionVentaResponseDTO>(this.base + ruta, {
         headers: { 'Idempotency-Key': clave },
       }),
     );
     if (respuesta.registrada) this.invalidar();
     return respuesta;
-  }
-  cobrar(id: number, c: D.VentaCobroRequestDTO) {
-    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/cobro', c);
   }
   avanzar(id: number, estado: D.VentaEstadoRequestDTO['estado']) {
     return this.comando<D.VentaResponseDTO>('ventas/' + id + '/estado', { estado }, 'PATCH');

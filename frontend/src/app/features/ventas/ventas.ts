@@ -9,13 +9,17 @@ import * as D from '../../core/dto';
 import { Canal, Estado, Metodo, metodos } from '../../core/api';
 import { AuthService } from '../../core/auth';
 import { Paginador, VistaPaginada } from '../../shared/paginador';
+import { CobroPedido } from './cobro-pedido';
 @Component({
   imports: [Paginador, FormsModule, RouterLink, EstadoVista, Dialogo, Pago, Icono],
+  providers: [CobroPedido],
   templateUrl: './ventas.html',
+  styles: ['.revision { max-width: 620px; margin: 24px auto; padding: 24px; overflow-wrap: anywhere; }'],
 })
 export class Ventas extends VistaPaginada implements OnChanges {
   @Input() vista: 'ventas' | 'mesas' | 'comandas' = 'ventas';
   auth = inject(AuthService);
+  readonly cobro = inject(CobroPedido);
   lista: D.VentaResponseDTO[] = [];
   mesas: D.MesaResponseDTO[] = [];
   comandas: D.ComandaCocina[] = [];
@@ -27,14 +31,15 @@ export class Ventas extends VistaPaginada implements OnChanges {
   metodos = metodos;
   estados: Estado[] = ['PENDIENTE', 'EN_PREPARACION', 'LISTO', 'ENTREGADO', 'PAGADO', 'ANULADO'];
   venta?: D.VentaResponseDTO;
-  modal: '' | 'detalle' | 'cobro' | 'anular' = '';
+  modal: '' | 'detalle' | 'cobro' | 'anular' | 'recuperado' = '';
   motivo = '';
   habilitado = true;
   ngOnChanges() {
     this.modal = '';
     this.pagina = 0;
     this.aviso.set('');
-    void this.actualizar();
+    if (this.vista !== 'mesas' && this.auth.permite('caja')) void this.verificarCobro();
+    else void this.actualizar();
   }
   actualizar() {
     return this.cargar(
@@ -101,7 +106,34 @@ export class Ventas extends VistaPaginada implements OnChanges {
     return this.accion(() => this.api.avanzar(v.id, e));
   }
   cobrar(v: D.VentaResponseDTO, pagos: D.VentaPagoRequestDTO[]) {
-    return this.accion(() => this.api.cobrar(v.id, { pagos }));
+    if (this.modal !== 'cobro' || this.cobro.revision !== 'normal') return;
+    return this.procesarCobro(() => this.cobro.registrar(v, pagos), 'detalle');
+  }
+  verificarCobro() {
+    return this.procesarCobro(() => this.cobro.verificar(), 'recuperado');
+  }
+  reintentarCobro() {
+    return this.procesarCobro(() => this.cobro.reintentar(), 'recuperado');
+  }
+  terminarRevision() {
+    this.cobro.descartarRevisado();
+    return this.actualizar();
+  }
+  private procesarCobro(operar: () => Promise<D.VentaResponseDTO | null>, modal: 'detalle' | 'recuperado') {
+    return this.escribir(async () => {
+      try {
+        const ticket = await operar();
+        if (ticket) {
+          this.venta = ticket;
+          this.modal = modal;
+        }
+        if (this.cobro.revision === 'normal') await this.actualizar();
+      } catch (error) {
+        this.modal = '';
+        if (this.cobro.revision === 'normal') await this.actualizar();
+        throw error;
+      }
+    });
   }
   anular(v: D.VentaResponseDTO) {
     return this.accion(() => this.api.anular(v.id, this.motivo));

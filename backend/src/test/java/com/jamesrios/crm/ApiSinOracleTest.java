@@ -124,9 +124,9 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
                 .andExpect(jsonPath("$.campos[*].campo", hasItem("reglaPuntosValida")));
     }
 
-    @Test
-    void confirmacionExigeClaveYUnFalloDeOracleNoSignificaQueFalteElTicket() throws Exception {
-        String ruta = "/api/v1/ventas/confirmacion";
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/ventas/confirmacion", "/api/v1/ventas/cobros/confirmacion"})
+    void confirmacionExigeClaveYUnFalloDeOracleNoSignificaQueFalteElTicket(String ruta) throws Exception {
         mvc.perform(get(ruta)).andExpect(status().isBadRequest());
         mvc.perform(get(ruta).header("Idempotency-Key", "x".repeat(65)))
                 .andExpect(status().isBadRequest());
@@ -135,7 +135,7 @@ class ApiSinOracleTest extends ClaveJwtPrueba {
                 .andExpect(jsonPath("$.codigo").value("ORACLE_NO_DISPONIBLE"))
                 .andExpect(jsonPath("$.registrada").doesNotExist());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/v1/ventas/confirmacion'].get.responses['409']").exists());
+                .andExpect(jsonPath("$.paths['" + ruta + "'].get.responses['409']").exists());
     }
 
     @Test

@@ -12,19 +12,55 @@
       }}
     </p>
   </div>
-  <div class="acciones">
-    <button class="btn" (click)="actualizar()"><app-icono nombre="recargar" /> Actualizar</button
-    >@if (auth.permite('pos')) { <a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a> }
-  </div>
+  @if (cobro.revision === 'normal') {
+    <div class="acciones">
+      <button class="btn" (click)="actualizar()"><app-icono nombre="recargar" /> Actualizar</button>
+      @if (auth.permite('pos')) { <a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a> }
+    </div>
+  }
 </div>
 <app-estado
   [error]="modal ? '' : error()"
   [aviso]="aviso()"
   [cargando]="cargando()"
-  [reintento]="true"
+  [reintento]="cobro.revision === 'normal'"
   (reintentar)="actualizar()"
 />
-@if (!habilitado) {
+@if (cobro.revision !== 'normal') {
+  <section class="panel revision" aria-live="polite">
+    <h2>Cobro pendiente de verificación</h2>
+    @if (guardando()) {
+      <p>Verificando el cobro. Espera el resultado antes de continuar.</p>
+    } @else {
+      @if (cobro.revision === 'reintentar' && cobro.pendiente; as datos) {
+        <p>El cobro aún no figura en la caja. Revisa los importes antes de reenviar el registro.</p>
+        <div class="par">
+          <span>Pedido #{{ datos.pedidoId }} · Caja #{{ datos.cajaId }}</span>
+          <b>{{ negocio.moneda(datos.total, datos.moneda) }}</b>
+        </div>
+        @for (p of datos.solicitud.pagos; track $index) {
+          <div class="par">
+            <span>{{ etiqueta(p.metodo) }} recibido</span>
+            <b>{{ negocio.moneda(p.recibido, datos.moneda) }}</b>
+          </div>
+        } @empty { <p>El descuento o canje cubre el ticket completo.</p> }
+      } @else if (cobro.revision === 'revisar') {
+        <p>No se puede reenviar este intento. Comprueba el pedido y los movimientos con el responsable de caja.</p>
+      } @else {
+        <p>Falta confirmar si el cobro quedó registrado.</p>
+      }
+      <p><strong>No vuelvas a cobrar al cliente.</strong></p>
+      <div class="acciones">
+        <button class="btn" (click)="verificarCobro()">Verificar cobro</button>
+        @if (cobro.revision === 'reintentar') {
+          <button class="btn primario" (click)="reintentarCobro()">Reintentar el mismo cobro</button>
+        } @else if (cobro.revision === 'revisar') {
+          <button class="btn" (click)="terminarRevision()">Ya revisé la caja</button>
+        }
+      </div>
+    }
+  </section>
+} @else if (!habilitado) {
   <div class="panel vacio">Esta función está desactivada en la configuración del negocio.</div>
 } @else if (vista === 'mesas') {
   <section class="panel">
@@ -142,9 +178,13 @@
   </section>
 }
 @if (venta; as v) {
-  @if (modal === 'detalle') {
+  @if (modal === 'detalle' || modal === 'recuperado') {
     <app-dialogo [titulo]="v.ticket || 'Pedido #' + v.id" [ocupado]="guardando()" (cerrar)="modal = ''"
       ><app-estado [error]="error()" />
+      @if (modal === 'recuperado') {
+        <p class="alerta ok" role="status">Cobro verificado. Este es el comprobante original del pedido #{{ v.id }}.
+          Consulta Ventas para comprobar si hubo cambios posteriores.</p>
+      }
       <div class="fila">
         <span class="etiqueta">Servicio · {{ etiqueta(v.estadoServicio) }}</span
         ><span class="etiqueta">Cobro · {{ etiqueta(v.estadoCobro) }}</span>
@@ -168,27 +208,34 @@
       </div>
       @for (p of v.pagos; track p.id) {
         <div class="par">
-          <span>{{ etiqueta(p.metodo) }}</span
+          <span>{{ etiqueta(p.metodo) }}<small>Recibido {{ negocio.moneda(p.recibido, v.moneda) }}</small></span
           ><b>{{ negocio.moneda(p.aplicado, v.moneda) }}</b>
         </div>
+      }
+      @if (v.ticket) {
+        <div class="par"><span>Vuelto en efectivo</span><b>{{ negocio.moneda(v.vuelto, v.moneda) }}</b></div>
       }
       @if (v.motivoAnulacion) {
         <p>Motivo de anulación · {{ v.motivoAnulacion }}</p>
       }
       <div class="pie">
-        @for (e of siguientes(v); track e) {
-          <button class="btn" [disabled]="guardando()" (click)="avanzar(v, e)">
-            {{ etiqueta(e) }}
-          </button>
-        }
-        @if (caja === v.cajaId && v.estado !== 'ANULADO') {
-          <button class="btn peligro" [disabled]="guardando()" (click)="motivo = ''; modal = 'anular'">
-            Anular
-          </button>
-          @if (v.estadoServicio === 'ENTREGADO' && v.estadoCobro === 'PENDIENTE') {
-            <button class="btn primario" [disabled]="guardando()" (click)="modal = 'cobro'">
-              Cobrar pedido
+        @if (modal === 'recuperado') {
+          <button class="btn primario" (click)="modal = ''">Finalizar</button>
+        } @else {
+          @for (e of siguientes(v); track e) {
+            <button class="btn" [disabled]="guardando()" (click)="avanzar(v, e)">
+              {{ etiqueta(e) }}
             </button>
+          }
+          @if (caja === v.cajaId && v.estado !== 'ANULADO') {
+            <button class="btn peligro" [disabled]="guardando()" (click)="motivo = ''; modal = 'anular'">
+              Anular
+            </button>
+            @if (v.estadoServicio === 'ENTREGADO' && v.estadoCobro === 'PENDIENTE') {
+              <button class="btn primario" [disabled]="guardando()" (click)="modal = 'cobro'">
+                Cobrar pedido
+              </button>
+            }
           }
         }
       </div></app-dialogo

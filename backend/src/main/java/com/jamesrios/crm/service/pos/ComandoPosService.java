@@ -2,6 +2,7 @@ package com.jamesrios.crm.service.pos;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jamesrios.crm.dto.request.pos.VentaCobroRequestDTO;
 import com.jamesrios.crm.dto.response.AjusteStockResponseDTO;
 import com.jamesrios.crm.dto.response.ConfirmacionAjusteResponseDTO;
 import com.jamesrios.crm.dto.response.pos.ConfirmacionMovimientoResponseDTO;
@@ -38,6 +39,10 @@ public class ComandoPosService {
         return "REGISTRAR/" + usuarioId;
     }
 
+    private static String cobroPedido(long usuarioId) {
+        return "COBRAR/" + usuarioId;
+    }
+
     public static String movimientoManual(long usuarioId) {
         return "MANUAL/" + usuarioId;
     }
@@ -65,7 +70,16 @@ public class ComandoPosService {
 
     @Transactional(readOnly = true)
     public ConfirmacionVentaResponseDTO confirmacionVenta(String clave, long usuarioId) {
-        var registro = buscar(clave, registroVenta(usuarioId));
+        return confirmar(clave, registroVenta(usuarioId));
+    }
+
+    @Transactional(readOnly = true)
+    public ConfirmacionVentaResponseDTO confirmacionCobro(String clave, long usuarioId) {
+        return confirmar(clave, cobroPedido(usuarioId));
+    }
+
+    private ConfirmacionVentaResponseDTO confirmar(String clave, String operacion) {
+        var registro = buscar(clave, operacion);
         if (registro.isEmpty()) {
             return new ConfirmacionVentaResponseDTO(false, null);
         }
@@ -73,13 +87,19 @@ public class ComandoPosService {
     }
 
     private Optional<Registro> buscar(String clave, String operacion) {
+        return buscar(clave, operacion, null);
+    }
+
+    private Optional<Registro> buscar(String clave, String operacion, String anterior) {
         return jdbc.query(
                         "select OPERACION,HUELLA,RESPUESTA from SOLICITUD_POS where CLAVE=?",
                         (fila, indice) -> {
-                            if (!operacion.equals(fila.getString("OPERACION"))) {
+                            String guardada = fila.getString("OPERACION");
+                            boolean formatoAnterior = anterior != null && anterior.equals(guardada);
+                            if (!operacion.equals(guardada) && !formatoAnterior) {
                                 throw claveReutilizada();
                             }
-                            return new Registro(fila.getString("HUELLA"), fila.getString("RESPUESTA"));
+                            return new Registro(formatoAnterior, fila.getString("HUELLA"), fila.getString("RESPUESTA"));
                         },
                         clave)
                 .stream()
@@ -99,8 +119,17 @@ public class ComandoPosService {
         }
     }
 
-    // Una sola caja por negocio. La fila estable también serializa aperturas y reintentos
-    // simultáneos.
+    // En F16 la operación identificaba el pedido y la huella incluía la cuenta.
+    // Solo el POST idéntico puede comprobar esa huella. El GET nunca admite el formato anterior.
+    @Transactional
+    public VentaResponseDTO ejecutarCobro(
+            String clave, long usuarioId, long pedidoId, VentaCobroRequestDTO dto,
+            Supplier<VentaResponseDTO> accion) {
+        var actual = new Solicitud(cobroPedido(usuarioId), new Cobro(pedidoId, dto));
+        var anterior = new Solicitud("COBRO/" + pedidoId, new CobroAnterior(usuarioId, dto));
+        return ejecutar(clave, actual, anterior, 200, VentaResponseDTO.class, accion);
+    }
+
     @Transactional
     public <T> T ejecutar(
             String clave,
@@ -109,14 +138,21 @@ public class ComandoPosService {
             int estado,
             Class<T> tipo,
             Supplier<T> accion) {
+        return ejecutar(clave, new Solicitud(operacion, entrada), null, estado, tipo, accion);
+    }
+
+    // La fila estable del negocio serializa aperturas y reintentos simultáneos.
+    private <T> T ejecutar(
+            String clave, Solicitud actual, Solicitud anterior, int estado, Class<T> tipo, Supplier<T> accion) {
         negocios.bloquear(1).orElseThrow(ConfiguracionAusenteException::new);
         try {
+            var previo = buscar(clave, actual.operacion(), anterior == null ? null : anterior.operacion());
+            var solicitud = previo.filter(Registro::formatoAnterior).isPresent() ? anterior : actual;
             String huella =
                     HexFormat.of()
                             .formatHex(
                                     MessageDigest.getInstance("SHA-256")
-                                            .digest(json.writeValueAsBytes(entrada)));
-            var previo = buscar(clave, operacion);
+                                            .digest(json.writeValueAsBytes(solicitud.entrada())));
             if (previo.isPresent()) {
                 if (!previo.get().huella().equals(huella)) {
                     throw claveReutilizada();
@@ -133,7 +169,7 @@ public class ComandoPosService {
                                         insert into SOLICITUD_POS (CLAVE,OPERACION,HUELLA,CODIGO_HTTP,RESPUESTA) values (?,?,?,?,?)
                                         """);
                         sql.setString(1, clave);
-                        sql.setString(2, operacion);
+                        sql.setString(2, actual.operacion());
                         sql.setString(3, huella);
                         sql.setInt(4, estado);
                         sql.setCharacterStream(
@@ -146,5 +182,8 @@ public class ComandoPosService {
         }
     }
 
-    private record Registro(String huella, String respuesta) {}
+    private record Solicitud(String operacion, Object entrada) {}
+    private record Cobro(long pedidoId, VentaCobroRequestDTO datos) {}
+    private record CobroAnterior(long usuarioId, VentaCobroRequestDTO datos) {}
+    private record Registro(boolean formatoAnterior, String huella, String respuesta) {}
 }

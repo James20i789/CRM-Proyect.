@@ -1,0 +1,109 @@
+@baseUrl = http://localhost:8080/api/v1
+@lote = cobro-01
+
+# REST Client. Usar una cuenta de caja y permisos de catálogo (ADMIN) en un esquema de pruebas.
+# Partir de la semilla inicial, comanda desactivada y caja cerrada. Cambiar el lote en cada recorrido.
+# Solo se espera un 409, al cambiar el cuerpo sin cambiar la clave del cobro.
+
+### Crear categoría
+# @name categoria
+POST {{baseUrl}}/categorias
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Bebidas {{lote}}"}
+
+### Crear producto
+# @name producto
+POST {{baseUrl}}/productos
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Content-Type: application/json
+
+{"nombre":"Café {{lote}}","categoriaId":{{categoria.response.body.$.id}},"precioFinal":18,"controlaStock":true,"stockActual":5,"stockMinimo":1}
+
+### Abrir caja
+# @name caja
+POST {{baseUrl}}/cajas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-abrir
+Content-Type: application/json
+
+{"montoInicial":100}
+
+### Reservar una unidad para cobrar al entregar
+# @name pedido
+POST {{baseUrl}}/ventas
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-pedido
+Content-Type: application/json
+
+{
+  "cabecera":{"cajaId":{{caja.response.body.$.id}},"canal":"MOSTRADOR","modalidad":"AL_ENTREGAR"},
+  "detalles":[{"productoId":{{producto.response.body.$.id}},"cantidad":1,"nota":"Sin azúcar"}],
+  "pagos":[]
+}
+
+### Entregar el pedido
+PATCH {{baseUrl}}/ventas/{{pedido.response.body.$.id}}/estado
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-entrega
+Content-Type: application/json
+
+{"estado":"ENTREGADO"}
+
+### El pedido existe, pero aún no hay cobro con esta clave
+GET {{baseUrl}}/ventas/cobros/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro
+
+### Cobrar una sola vez. Se aplican 10 a tarjeta y 8 a efectivo. Vuelto de 4
+# @name cobro
+POST {{baseUrl}}/ventas/{{pedido.response.body.$.id}}/cobro
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro
+Content-Type: application/json
+
+{"pagos":[{"metodo":"TARJETA","recibido":10},{"metodo":"EFECTIVO","recibido":12}]}
+
+### Si se pierde la respuesta, consultar la clave del cobro y recuperar el comprobante
+GET {{baseUrl}}/ventas/cobros/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro
+
+### Probar la idempotencia con un reenvío idéntico. Debe devolver el mismo ticket
+POST {{baseUrl}}/ventas/{{pedido.response.body.$.id}}/cobro
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro
+Content-Type: application/json
+
+{"pagos":[{"metodo":"TARJETA","recibido":10},{"metodo":"EFECTIVO","recibido":12}]}
+
+### Cambiar el pago con la misma clave debe devolver 409 CLAVE_REUTILIZADA
+POST {{baseUrl}}/ventas/{{pedido.response.body.$.id}}/cobro
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro
+Content-Type: application/json
+
+{"pagos":[{"metodo":"EFECTIVO","recibido":18}]}
+
+### Deben quedar cuatro unidades y ninguna reserva
+GET {{baseUrl}}/productos/{{producto.response.body.$.id}}/ajustes
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Verificar 108 en efectivo
+# @name arqueo
+GET {{baseUrl}}/cajas/{{caja.response.body.$.id}}
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+
+### Cerrar con diferencia cero
+POST {{baseUrl}}/cajas/{{caja.response.body.$.id}}/cierre
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cierre
+Content-Type: application/json
+
+{"contado":108,"revisionLibro":{{arqueo.response.body.$.revisionLibro}}}
+
+### El comprobante original sigue disponible después de cerrar la caja
+GET {{baseUrl}}/ventas/cobros/confirmacion
+Authorization: Bearer {{$processEnv CRM_TOKEN}}
+Idempotency-Key: {{lote}}-cobro

@@ -20,6 +20,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F14 · Disponibilidad en el POS | Stock disponible por producto, cálculo de combos y revisión del consumo conjunto del ticket | Disponible |
 | F15 · Confirmación del ticket | Verificación de precios, recetas, impuestos y puntos dentro de la transacción de venta | Disponible |
 | F16 · Indicaciones del pedido | Detección de modificadores renombrados o dados de baja, corrección por línea y conservación de las indicaciones en el ticket | Disponible |
+| F17 · Cobro al entregar | Recuperación por cuenta del comprobante original y reintento manual del mismo cobro tras un corte de red | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -158,6 +159,7 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 | `POST /ventas`, `GET /ventas`, `GET /ventas/{id}` | Registrar o consultar una operación por su ID de pedido. Para cada línea envía un `productoId` o un `comboId`, cantidad y, opcionalmente, nota e IDs de modificadores. El servidor obtiene los precios del catálogo. |
 | `GET /ventas/confirmacion` | Consultar en Oracle el resultado de `POST /ventas` con la misma cabecera `Idempotency-Key`. Devuelve `registrada` y `venta`. Admite tanto el cobro inmediato como el registro de pedidos para cobrar al entregar. |
 | `PATCH /ventas/{id}/estado`, `POST /ventas/{id}/cobro` | Avanzar el servicio y cobrar el pedido entregado. Cada pago lleva `metodo` y `recibido`. |
+| `GET /ventas/cobros/confirmacion` | Consultar el resultado de `POST /ventas/{id}/cobro` con la clave del cobro. Solo la cuenta que lo registró puede recuperar el comprobante. |
 | `POST /ventas/{id}/anulacion` | Enviar el motivo. El backend exige la caja original abierta y registra los contrasientos. |
 | `GET /mesas`, `GET /comandas` | Consultar mesas activas habilitadas y comandas de cocina pendientes de entrega. |
 
@@ -208,6 +210,25 @@ Conserva la pestaña y evita volver a cobrar al cliente. Pulsa **Verificar venta
 **Pestaña y sesión.** Usa HTTPS o `localhost`. El POS conserva un intento por cuenta y pestaña en `sessionStorage`. Guarda la clave de reintento y cifra el borrador con AES-GCM mediante Web Crypto. La llave se deriva del token de la sesión. Al volver a iniciar sesión con la misma cuenta se puede recuperar un registro ya confirmado. Si el intento nunca llegó al servidor, la sesión nueva no puede descifrarlo y se requiere revisión de caja. Cerrar la pestaña o borrar sus datos puede eliminar la clave local. En ese caso, revisa Ventas antes de registrar otro ticket. El cifrado local tampoco protege frente a scripts maliciosos que controlen la sesión.
 
 **Actualización desde Fase 10.** Se reutiliza `SOLICITUD_POS` sin cambios de esquema. Resuelve los intentos pendientes antes de actualizar la API y la SPA. Las claves de ventas antiguas carecen de una vinculación verificable con el ID de cuenta y devuelven `409` al intentar recuperarlas. Los pedidos y tickets anteriores siguen disponibles en Ventas.
+
+#### Si se corta la conexión al cobrar un pedido entregado
+
+El alta del pedido y el cobro al entregar tienen **claves distintas**. El pedido puede figurar como entregado mientras su cobro sigue pendiente. Conserva la pestaña y pulsa **Verificar cobro** o recarga **Ventas**. Evita solicitar otro pago al cliente.
+
+| Resultado en Oracle | Acción en Ventas |
+|---|---|
+| Cobro registrado | Se muestra el comprobante original con los importes recibidos y aplicados, las indicaciones y el vuelto. Pulsa **Finalizar** y revisa el estado actual en Ventas si hubo una anulación posterior. |
+| Cobro ausente y pedido aún pendiente de pago | Comprueba el número de pedido, la caja y los importes. **Reintentar el mismo cobro** vuelve a consultar el estado y, si procede, reenvía los mismos pagos al mismo pedido con la clave original. |
+| Sin conexión o consulta fallida | Conserva el intento. Vuelve a verificar cuando se recupere la conexión. |
+| Otra terminal ya cobró o anuló el pedido, cambió la caja o se perdió la sesión original antes de enviar el pago | El reenvío queda bloqueado. Comprueba los movimientos y el pedido con el responsable antes de pulsar **Ya revisé la caja**. |
+
+El navegador conserva un borrador cifrado por cuenta y pestaña, separado del registro inicial del POS. Antes de reenviarlo exige la misma caja abierta, el pedido entregado y pendiente de cobro, la misma moneda y el mismo total. Un ticket de total cero conserva la lista vacía de pagos. No hay reenvíos automáticos.
+
+La consulta `GET /api/v1/ventas/cobros/confirmacion` requiere `Idempotency-Key` y rol `ADMIN` o `CAJERO`. Devuelve `registrada` y `venta`. Una clave de otra cuenta u operación devuelve `409 CLAVE_REUTILIZADA` sin datos del ticket. Una consulta sin registro confirmado devuelve `registrada: false` y `venta: null`. La respuesta original queda disponible aunque la caja ya se haya cerrado.
+
+**Actualización desde Fase 16.** Despliega primero la API y después la SPA. Se conserva el esquema de Oracle. Los cobros anteriores guardaban la cuenta dentro de la huella de la solicitud. Se sigue aceptando un reenvío idéntico del mismo operador con el mismo pedido y clave. Para esos cobros, la consulta nueva por clave devuelve `409` porque sin el cuerpo original no puede comprobar la cuenta. Usa Ventas para consultar el pedido.
+
+La [colección HTTP de Fase 17](backend/http/fase-17.http) registra un pedido de 18, aplica 10 a tarjeta y 8 a efectivo, comprueba el vuelto de 4 y verifica que un reenvío idéntico conserve el ticket. El cierre esperado es 108 con diferencia cero.
 
 #### Cómo se valida un cobro
 
@@ -365,6 +386,8 @@ python -m unittest discover -s e2e -v
 Para el E2E, proporciona `CRM_E2E_URL` (origen de la SPA), `CRM_E2E_USUARIO` y `CRM_E2E_CLAVE`. Si Chromium ya está instalado, `CRM_E2E_CHROMIUM` acepta la ruta de su ejecutable. El test de directorio filtra 21 clientes de prueba, cambia de página y da de baja sus registros al terminar. El test de ventas inicia sesión, abre con 100, registra al cliente y verifica que el POS reutilice el catálogo y lo actualice al editar un producto. Cobra 118 con tarjeta y efectivo, comprueba el vuelto de 12, consulta el perfil 360° y los reportes y cierra con 138 y diferencia cero.
 
 Las [pruebas de recuperación del POS](frontend/e2e/test_recuperacion_venta.py) usan una caja y un producto independientes por caso. Chromium corta la red antes de enviar la venta o después de recibir la confirmación del servidor. En ambos recorridos se verifica un único movimiento de 18, efectivo esperado de 118 y stock de 4 sobre 5 unidades iniciales. Un tercer caso cambia de sesión antes del reintento y verifica que la caja siga en 100 y el stock en 5. Cada prueba cierra su caja al terminar.
+
+Las [pruebas de cobro al entregar](frontend/e2e/test_cobro_pedido.py) incluyen el cobro mixto con pérdida de respuesta, el reintento manual tras un corte antes del envío, el cobro desde otra terminal, el ticket de total cero y el cambio de sesión. Verifican las claves enviadas, los movimientos de caja, las reservas y el stock final.
 
 Las [pruebas de Caja](frontend/e2e/test_caja.py) cortan la comunicación antes y después del registro, verifican el cambio de turno y simulan cierres antes del reintento. También comprueban que los asientos anteriores al conteo se incorporen al saldo inicial del arqueo y que un nuevo asiento durante el conteo obligue a repetirlo.
 
