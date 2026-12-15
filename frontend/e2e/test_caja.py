@@ -90,6 +90,98 @@ class CajaInterrumpida(unittest.TestCase):
         self.assertEqual(len(filas), 1)
         self.assertEqual(filas[0]["motivo"], self.motivo)
 
+    def retirar_cobro(self):
+        categoria = self.solicitar("categorias", {"nombre": self.motivo})
+        producto = self.solicitar("productos", {
+            "nombre": self.motivo, "categoriaId": categoria["id"], "precioFinal": 30,
+            "controlaStock": True, "stockActual": 1, "stockMinimo": 0,
+        })
+        venta = self.solicitar("ventas", {
+            "cabecera": {"cajaId": self.caja, "canal": "MOSTRADOR", "modalidad": "INMEDIATO"},
+            "detalles": [{"productoId": producto["id"], "cantidad": 1}],
+            "pagos": [{"metodo": "EFECTIVO", "recibido": 30}],
+        })
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "EGRESO", "importe": 130, "motivo": "Retiro del efectivo y el fondo inicial",
+        })
+        self.addCleanup(self.reponer_retiro_de_prueba)
+        return venta
+
+    def anular_cobro(self, venta):
+        self.solicitar(f"ventas/{venta['id']}/anulacion", {
+            "motivo": "Devolución del cobro retirado",
+            "estadoCobroEsperado": venta["estadoCobro"],
+            "estadoServicioEsperado": venta["estadoServicio"],
+        })
+        self.assertEqual(self.solicitar(self.ruta)["esperado"], -30)
+
+    def reponer_retiro_de_prueba(self):
+        caja = self.solicitar(self.ruta)
+        if caja["estado"] == "ABIERTA" and caja["esperado"] < 0:
+            self.solicitar(self.ruta + "/movimientos", {
+                "tipo": "INGRESO", "importe": -caja["esperado"], "motivo": "Retorno del retiro de prueba",
+            })
+
+    def test_e01_advierte_del_efectivo_negativo_al_consultar_la_caja(self):
+        self.anular_cobro(self.retirar_cobro())
+        self.pagina.reload(wait_until="networkidle")
+        aviso = self.pagina.get_by_role("status").filter(has_text="Cierre bloqueado")
+        expect(aviso).to_contain_text("efectivo esperado negativo")
+        expect(aviso).to_contain_text("movimientos reales con su motivo")
+        expect(self.boton("Registrar movimiento")).to_be_enabled()
+        self.assertEqual(self.solicitar(self.ruta)["revisionLibro"], 3)
+
+    def test_e02_la_lectura_previa_al_conteo_bloquea_el_cierre_sin_enviar(self):
+        self.anular_cobro(self.retirar_cobro())
+        cierres = []
+        self.pagina.on("request", lambda r: cierres.append(r) if r.url.endswith("/cierre") else None)
+        self.boton("Cerrar caja").click()
+        expect(self.boton("Cerrar caja")).to_be_disabled()
+        expect(self.boton("Confirmar cierre")).to_have_count(0)
+        self.assertEqual(cierres, [])
+        self.assertEqual(self.solicitar(self.ruta)["estado"], "ABIERTA")
+
+    def test_e03_anulacion_durante_el_arqueo_descarta_el_conteo_y_bloquea_otro_cierre(self):
+        venta = self.retirar_cobro()
+        self.boton("Cerrar caja").click()
+        self.campo("Efectivo contado").fill("0")
+        self.anular_cobro(venta)
+        with self.pagina.expect_response("**/cierre") as respuesta:
+            self.boton("Confirmar cierre").click()
+        self.assertEqual(respuesta.value.status, 409)
+        self.assertEqual(respuesta.value.json()["codigo"], "LIBRO_MODIFICADO")
+        expect(self.pagina.get_by_role("dialog")).to_have_count(0)
+        expect(self.boton("Cerrar caja")).to_be_disabled()
+        expect(self.boton("Actualizar libro")).to_be_visible()
+        self.assertEqual(self.solicitar(self.ruta)["estado"], "ABIERTA")
+
+    def test_e04_conciliar_exige_motivo_lectura_vigente_y_nueva_confirmacion(self):
+        self.anular_cobro(self.retirar_cobro())
+        self.pagina.reload(wait_until="networkidle")
+        self.preparar_movimiento("INGRESO", "10")
+        self.campo("Motivo").fill("   ")
+        expect(self.boton("Guardar movimiento")).to_be_disabled()
+        self.campo("Motivo").fill("Retorno parcial del retiro")
+        self.boton("Guardar movimiento").click()
+        expect(self.pagina.get_by_role("row").filter(has_text="Retorno parcial")).to_be_visible()
+        expect(self.boton("Cerrar caja")).to_be_disabled()
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "INGRESO", "importe": 20, "motivo": "Retorno del importe restante",
+        })
+        expect(self.boton("Cerrar caja")).to_be_disabled()
+        self.boton("Actualizar libro").click()
+        expect(self.boton("Cerrar caja")).to_be_enabled()
+        expect(self.boton("Actualizar libro")).to_have_count(0)
+        self.boton("Cerrar caja").click()
+        expect(self.campo("Efectivo contado")).to_have_value("")
+        self.campo("Efectivo contado").fill("0")
+        with self.pagina.expect_response("**/cierre") as respuesta:
+            self.boton("Confirmar cierre").click()
+        self.assertEqual(respuesta.value.request.post_data_json["revisionLibro"], 5)
+        self.assertEqual(respuesta.value.status, 200)
+        self.assertEqual(respuesta.value.json()["diferencia"], 0)
+        expect(self.boton("Abrir caja")).to_be_visible()
+
     def test_egreso_actualiza_el_saldo_bloquea_el_exceso_y_permite_el_importe_exacto(self):
         self.solicitar(self.ruta + "/movimientos", {
             "tipo": "EGRESO", "importe": 79.99, "motivo": "Retiro previo",

@@ -7,7 +7,7 @@
     <div class="acciones">
       @if (abierta; as activa) {
         @if (activa.id === id) {
-          <button class="btn" (click)="iniciar('cierre')">Cerrar caja</button>
+          <button class="btn" [disabled]="efectivoNegativo" (click)="iniciar('cierre')">Cerrar caja</button>
           <button class="btn primario" (click)="iniciar('movimiento')">
             <app-icono nombre="mas" /> Registrar movimiento
           </button>
@@ -58,6 +58,14 @@
 }
 @if (seleccion; as c) {
   <div class="pila">
+    @if (revision === 'normal' && disponible && efectivoNegativo) {
+      <section class="alerta espera" role="status">
+        <strong>Cierre bloqueado por efectivo esperado negativo.</strong>
+        Revisa los retiros y las anulaciones. Registra únicamente movimientos reales con su motivo.
+        Actualiza el libro y vuelve a contar el efectivo antes de cerrar.
+        <button class="btn" [disabled]="guardando()" (click)="actualizar()">Actualizar libro</button>
+      </section>
+    }
     <section class="panel">
       <div class="cardhead">
         <div class="fila">
@@ -191,7 +199,8 @@
       <div class="pie">
         <button type="button" class="btn" (click)="modal = ''" [disabled]="guardando()">Cancelar</button
         ><button class="btn primario"
-          [disabled]="f.invalid || guardando() || egresoSinFondos || (modal === 'movimiento' && !motivo.trim())">
+          [disabled]="f.invalid || guardando() || egresoSinFondos ||
+            (modal === 'cierre' && (!disponible || efectivoNegativo)) || (modal === 'movimiento' && !motivo.trim())">
           {{
             modal === 'cierre'
               ? 'Confirmar cierre'

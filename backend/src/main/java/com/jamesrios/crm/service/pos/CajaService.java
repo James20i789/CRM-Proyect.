@@ -69,6 +69,11 @@ public class CajaService {
                     "PEDIDOS_PENDIENTES", "Resuelva los pedidos pendientes de cobro.");
         }
         BigDecimal esperado = efectivoDisponible(caja, resumen);
+        if (esperado.signum() < 0) {
+            throw new ConflictoNegocioException(
+                    "EFECTIVO_ESPERADO_NEGATIVO",
+                    "El efectivo esperado es negativo. Concilia los movimientos y vuelve a contar el efectivo.");
+        }
         comprobarImporte(esperado);
         comprobarImporte(dto.contado().subtract(esperado));
         caja.cerrar(esperado, dto.contado());

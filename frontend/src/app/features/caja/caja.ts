@@ -44,6 +44,11 @@ export class Caja extends Vista implements OnInit {
     return this.cajas.find((c) => c.estado === 'ABIERTA');
   }
 
+  get efectivoNegativo() {
+    const caja = this.abierta;
+    return !!caja && caja.id === this.id && caja.esperado < 0;
+  }
+
   get diferencia() {
     if (!this.abierta || this.importe === null) return null;
     return new Decimal(this.importe).minus(this.abierta.esperado).toNumber();
@@ -90,6 +95,7 @@ export class Caja extends Vista implements OnInit {
         this.error.set('La caja seleccionada ya está cerrada. Revisa su arqueo.');
         return;
       }
+      if (m === 'cierre' && this.efectivoNegativo) return;
     }
     this.modal = m;
     this.importe = m === 'apertura' ? 0 : null;
@@ -101,6 +107,7 @@ export class Caja extends Vista implements OnInit {
 
   guardar() {
     if (this.egresoSinFondos) return;
+    if (this.modal === 'cierre' && (!this.disponible || this.efectivoNegativo)) return;
     return this.escribir(async () => {
       if (this.importe === null) throw new Error('Introduce el importe.');
       if (this.modal === 'apertura') {

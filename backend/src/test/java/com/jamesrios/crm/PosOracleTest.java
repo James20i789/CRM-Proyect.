@@ -1395,6 +1395,146 @@ class PosOracleTest extends ClaveJwtPrueba {
         return numero("select count(*) from BITACORA_EVENTO where EVENTO='CIERRE_CAJA' and REGISTRO_ID=?", caja);
     }
 
+    private long cobrarEnCaja(long producto, ObjectNode... medios) throws Exception {
+        var dto = solicitud(producto, "INMEDIATO");
+        pagos(dto, medios);
+        return enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+    }
+
+    private void dejarSaldoNegativo() throws Exception {
+        abrir();
+        long id = cobrarEnCaja(producto(118, 1), pago("EFECTIVO", 118));
+        retirar("218", 201, clave());
+        anular(id, anulacion("PAGADO", "PENDIENTE"), 200, clave());
+        dinero(leer("cajas/abierta"), "esperado", "-118");
+    }
+
+    @Test
+    void f21b01UnCentavoNegativoImpideCerrarAunqueSeCuenteEfectivo() throws Exception {
+        abrir();
+        long id = cobrarEnCaja(producto(118, 1), pago("EFECTIVO", 118));
+        retirar("100.01", 201, clave());
+        anular(id, anulacion("PAGADO", "PENDIENTE"), 200, clave());
+        dinero(leer("cajas/abierta"), "esperado", "-0.01");
+        assertThat(cerrar(10, 409).path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+        assertThat(leer("cajas/abierta").get("id").asLong()).isEqualTo(caja);
+    }
+
+    @Test
+    void f21b02EsperadoCeroAdmiteUnSobranteReal() throws Exception {
+        abrir();
+        retirar("100", 201, clave());
+        var arqueo = cerrar(2, 200);
+        dinero(arqueo, "esperado", "0");
+        dinero(arqueo, "diferencia", "2");
+    }
+
+    @Test
+    void f21b03EsperadoPositivoAdmiteUnFaltanteReal() throws Exception {
+        abrir();
+        var arqueo = cerrar(97, 200);
+        dinero(arqueo, "esperado", "100");
+        dinero(arqueo, "diferencia", "-3");
+    }
+
+    @Test
+    void f21b04RetiroYAnulacionSimultaneosNuncaConsolidanUnSaldoNegativo() throws Exception {
+        abrir();
+        long p = producto(118, 1);
+        long id = cobrarEnCaja(p, pago("EFECTIVO", 118));
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            var retiro = hilos.submit(() -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(API + "cajas/" + caja + "/movimientos").with(otroOperador())
+                                .header("Idempotency-Key", clave()).contentType(MediaType.APPLICATION_JSON)
+                                .content(egreso("218").toString()))
+                        .andReturn().getResponse();
+            });
+            var reverso = hilos.submit(() -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                return anular(id, anulacion("PAGADO", "PENDIENTE"), 200, clave());
+            });
+            var respuesta = retiro.get(15, TimeUnit.SECONDS);
+            assertThat(reverso.get(15, TimeUnit.SECONDS).path("estadoCobro").asText()).isEqualTo("ANULADO");
+            assertThat(anulaciones(id)).isOne();
+            assertThat(stock(p)).isOne();
+            verificarPuntos(0, 0);
+            if (respuesta.getStatus() == 201) {
+                dinero(leer("cajas/abierta"), "esperado", "-118");
+                assertThat(cerrar(0, 409).path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+                assertThat(cierresEnBitacora()).isZero();
+            } else {
+                assertThat(respuesta.getStatus()).isEqualTo(409);
+                assertThat(json.readTree(respuesta.getContentAsByteArray()).path("codigo").asText())
+                        .isEqualTo("EFECTIVO_INSUFICIENTE");
+                dinero(cerrar(100, 200), "diferencia", "0");
+            }
+        }
+    }
+
+    @Test
+    void f21b05PagoMixtoRevierteSoloElEfectivoAplicadoSinElVuelto() throws Exception {
+        abrir();
+        long id = cobrarEnCaja(producto(118, 1), pago("TARJETA", 80), pago("EFECTIVO", 50));
+        dinero(leer("ventas/" + id), "vuelto", "12");
+        retirar("138", 201, clave());
+        anular(id, anulacion("PAGADO", "PENDIENTE"), 200, clave());
+        dinero(leer("cajas/abierta"), "esperado", "-38");
+        assertThat(cerrar(0, 409).path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+    }
+
+    @Test
+    void f21b06UnaRevisionCaducadaTienePrioridadSobreElSaldoNegativo() throws Exception {
+        abrir();
+        long id = cobrarEnCaja(producto(118, 1), pago("EFECTIVO", 118));
+        retirar("218", 201, clave());
+        var conteo = nodo().put("revisionLibro", revision()).put("contado", 0);
+        anular(id, anulacion("PAGADO", "PENDIENTE"), 200, clave());
+        var rechazo = enviar(post(API + "cajas/" + caja + "/cierre"), conteo, 409, clave());
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("LIBRO_MODIFICADO");
+        assertThat(cerrar(0, 409).path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+    }
+
+    @Test
+    void f21b07CierreRechazadoConservaCajaLibroBitacoraYClave() throws Exception {
+        dejarSaldoNegativo();
+        String ruta = "cajas/" + caja;
+        String llave = clave();
+        var abierta = leer(ruta);
+        var libro = leer(ruta + "/movimientos");
+        var antes = conteos();
+        var dto = nodo().put("contado", 0).put("revisionLibro", revision());
+        var rechazo = enviar(post(API + ruta + "/cierre"), dto, 409, llave);
+        assertThat(rechazo.path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+        assertThat(leer(ruta)).isEqualTo(abierta);
+        assertThat(leer(ruta + "/movimientos")).isEqualTo(libro);
+        assertThat(cierresEnBitacora()).isZero();
+        assertThat(numero("select count(*) from SOLICITUD_POS where CLAVE=?", llave)).isZero();
+        assertThat(conteos()).isEqualTo(antes);
+    }
+
+    @Test
+    void f21b08SoloUnNuevoArqueoTrasConciliarPermiteCerrarUnaVez() throws Exception {
+        dejarSaldoNegativo();
+        String ruta = API + "cajas/" + caja;
+        String llave = clave();
+        var dto = nodo().put("contado", 0).put("revisionLibro", revision());
+        enviar(post(ruta + "/cierre"), dto, 409, llave);
+        movimiento("INGRESO", 100);
+        assertThat(cerrar(0, 409).path("codigo").asText()).isEqualTo("EFECTIVO_ESPERADO_NEGATIVO");
+        var ingreso = nodo().put("tipo", "INGRESO").put("importe", 18).put("motivo", "Retorno del retiro");
+        enviar(post(ruta + "/movimientos"), ingreso, 201, clave());
+        assertThat(enviar(post(ruta + "/cierre"), dto, 409, llave).path("codigo").asText())
+                .isEqualTo("LIBRO_MODIFICADO");
+        dto.put("revisionLibro", revision());
+        var cierre = enviar(post(ruta + "/cierre"), dto, 200, llave);
+        dinero(cierre, "esperado", "0");
+        dinero(cierre, "diferencia", "0");
+        assertThat(enviar(post(ruta + "/cierre"), dto, 200, llave)).isEqualTo(cierre);
+        assertThat(cierresEnBitacora()).isOne();
+    }
+
     @Test
     void cierreYAnulacionConcurrentesDejanUnArqueoConciliado() throws Exception {
         abrir();

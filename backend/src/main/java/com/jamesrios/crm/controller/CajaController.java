@@ -94,7 +94,9 @@ public class CajaController {
 
     @PostMapping("/{id}/cierre")
     @Operation(summary = "Cerrar con la revisión del libro leída antes del arqueo",
-            description = "Si cambió el libro, devuelve 409 LIBRO_MODIFICADO y conserva la caja abierta.")
+            description = "Si cambió el libro, prevalece 409 LIBRO_MODIFICADO. Con la revisión vigente, "
+                    + "un efectivo esperado negativo impide el cierre con 409 EFECTIVO_ESPERADO_NEGATIVO. "
+                    + "La caja sigue abierta. Concilie los movimientos y consulte de nuevo el libro antes de contar.")
     public ArqueoResponseDTO cerrar(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable @Positive long id,

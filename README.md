@@ -24,6 +24,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F18 · Reserva de puntos | Protección de canjes simultáneos y consulta de saldos en el POS y la ficha del cliente | Disponible |
 | F19 · Egresos de caja | Validación del efectivo disponible con la caja bloqueada y aviso preventivo en Angular | Disponible |
 | F20 · Anulaciones | Comprobación del estado de cobro y servicio en Oracle y nueva confirmación si el pedido cambió | Disponible |
+| F21 · Cierre de caja | Bloqueo del cierre con efectivo esperado negativo y nuevo arqueo tras conciliar el libro | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -118,6 +119,8 @@ Los productos sin control de stock no limitan la disponibilidad. El componente m
 
 Para actualizar desde Fase 13, despliega primero la API y después la SPA. Se reutilizan las tablas existentes. La [colección de Fase 14](backend/http/fase-14.http) crea un producto y un combo, reserva tres unidades, comprueba la liberación al anular y cierra la caja con diferencia cero.
 
+**Deuda técnica opcional de inventario (Opción B).** Un pedido registrado sin control de stock conserva una reserva de cero al activar después el control del producto. Antes de activarlo, resuelve los pedidos pendientes que lo incluyan, también como ingrediente de un combo. Queda pendiente evaluar el rechazo de esa transición con `409 PEDIDOS_SIN_RESERVA`. La Fase 21 no implementa ese código.
+
 #### Cambios durante el cobro
 
 Si el cajero abre un cobro de S/ 18 y el precio baja a S/ 15 en otra terminal, el POS vuelve al ticket. El cajero debe quitar la línea señalada, volver a seleccionar el artículo y revisar cantidades, notas y modificadores antes de cobrar. El sistema también detecta una receta modificada aunque se mantenga el precio del combo. Si cambian las condiciones del negocio, muestra el ticket con la configuración actualizada para revisarlo de nuevo.
@@ -158,7 +161,7 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 | `POST /cajas`, `GET /cajas`, `GET /cajas/abierta`, `GET /cajas/{id}` | Abrir una única caja por negocio y consultar saldo o cierre. La caja conserva su moneda. |
 | `POST /cajas/{id}/movimientos`, `GET /cajas/{id}/movimientos` | Registrar ingresos/egresos manuales de efectivo con motivo y consultar el libro por medio de pago. |
 | `GET /cajas/movimientos/confirmacion` | Consultar el resultado de un movimiento manual con su cabecera `Idempotency-Key`. Devuelve `registrado` y `movimiento`. |
-| `POST /cajas/{id}/cierre` | Enviar `contado` y `revisionLibro` de la caja original. El sistema guarda esperado, contado y diferencia. Hay que resolver los pedidos pendientes de cobro antes de cerrar. |
+| `POST /cajas/{id}/cierre` | Enviar `contado` y `revisionLibro` de la caja original. El cierre requiere una revisión vigente, pedidos resueltos y efectivo esperado mayor o igual a cero. Guarda esperado, contado y diferencia. |
 | `POST /ventas`, `GET /ventas`, `GET /ventas/{id}` | Registrar o consultar una operación por su ID de pedido. Para cada línea envía un `productoId` o un `comboId`, cantidad y, opcionalmente, nota e IDs de modificadores. El servidor obtiene los precios del catálogo. |
 | `GET /ventas/confirmacion` | Consultar en Oracle el resultado de `POST /ventas` con la misma cabecera `Idempotency-Key`. Devuelve `registrada` y `venta`. Admite tanto el cobro inmediato como el registro de pedidos para cobrar al entregar. |
 | `PATCH /ventas/{id}/estado`, `POST /ventas/{id}/cobro` | Avanzar el servicio y cobrar el pedido entregado. Cada pago lleva `metodo` y `recibido`. |
@@ -223,6 +226,17 @@ La API vuelve a calcular el saldo con la caja bloqueada en Oracle antes de regis
 Oracle calcula el efectivo y la revisión en una consulta. La revisión cuenta todos los asientos de la caja, incluidos pagos electrónicos y reversos. Por ejemplo, un ingreso de 10 seguido de un egreso de 10 deja el saldo intacto y aumenta la revisión en dos. El servidor comprueba la revisión con la caja bloqueada dentro de la transacción de cierre. Un arqueo vigente puede registrar una diferencia real.
 
 El libro del POS se amplía con cada operación. Las anulaciones añaden contrasientos. La revisión depende de esta regla y no detecta ediciones directas de importes en SQL Developer. En cajas cerradas, `revisionLibro` vale `null` y se muestran los saldos históricos.
+
+#### Fase 21 · Conciliar un efectivo esperado negativo
+
+Si la caja empieza en S/ 0, se cobra una venta en efectivo por S/ 100 y se retiran esos S/ 100, anular la venta deja el efectivo esperado en −S/ 100. El sistema conserva la reversión completa. Contar S/ 0 no resuelve ese saldo.
+
+1. Si otra terminal modificó el libro durante el conteo, la API devuelve primero `409 LIBRO_MODIFICADO`. Descarta el conteo y consulta el saldo actualizado.
+2. Con la revisión vigente y los pedidos resueltos, la API comprueba el efectivo esperado con la caja bloqueada en Oracle. Si es negativo, devuelve `409 EFECTIVO_ESPERADO_NEGATIVO`. La caja queda abierta y el intento no registra cierre, evento de cierre ni clave de idempotencia confirmada.
+3. En **Caja**, revisa los retiros y las anulaciones. Registra únicamente movimientos reales con su motivo. Por ejemplo, si se devuelve el dinero retirado, registra el ingreso por el importe efectivamente devuelto. Si el origen de la diferencia sigue sin aclararse, solicita la revisión del responsable de caja.
+4. Pulsa **Actualizar libro** si otra terminal registró la conciliación. Mientras el saldo siga negativo, **Cerrar caja** permanece bloqueado. Cuando sea cero o positivo, inicia un nuevo arqueo, cuenta el efectivo y confirma. Se admiten diferencias reales entre contado y esperado, incluidos faltantes.
+
+**Despliegue desde Fase 20.** Actualiza primero la API y después Angular. Se conservan las rutas, los campos de solicitud y respuesta y el esquema Oracle. Los cierres históricos se mantienen intactos.
 
 #### Si se corta la conexión al registrar un ingreso o egreso
 
