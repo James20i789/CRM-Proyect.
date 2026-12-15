@@ -49,6 +49,16 @@ export class Caja extends Vista implements OnInit {
     return new Decimal(this.importe).minus(this.abierta.esperado).toNumber();
   }
 
+  get egresoSinFondos() {
+    return this.modal === 'movimiento' && this.tipo === 'EGRESO' &&
+      this.importe !== null && this.superaDisponible(this.importe);
+  }
+
+  private superaDisponible(importe: number) {
+    const caja = this.abierta;
+    return !caja || new Decimal(importe).gt(caja.esperado);
+  }
+
   actualizar() {
     const id = this.id;
     this.disponible = false;
@@ -71,8 +81,8 @@ export class Caja extends Vista implements OnInit {
 
   async iniciar(m: 'apertura' | 'movimiento' | 'cierre') {
     if (!this.disponible || this.guardando() || this.revision !== 'normal') return;
-    if (m === 'cierre') {
-      // Fija la revisión al empezar a contar, aunque la pantalla lleve tiempo abierta.
+    if (m !== 'apertura') {
+      // Consulta el saldo y la revisión de la caja original antes de operar.
       const original = this.id;
       await this.actualizar();
       if (this.vida.destroyed || !this.disponible) return;
@@ -90,6 +100,7 @@ export class Caja extends Vista implements OnInit {
   }
 
   guardar() {
+    if (this.egresoSinFondos) return;
     return this.escribir(async () => {
       if (this.importe === null) throw new Error('Introduce el importe.');
       if (this.modal === 'apertura') {
@@ -173,6 +184,11 @@ export class Caja extends Vista implements OnInit {
       await this.actualizar();
       if (!this.disponible) return;
       if (datos && datos.cajaId === this.abierta?.id) {
+        if (datos.solicitud.tipo === 'EGRESO' && this.superaDisponible(datos.solicitud.importe)) {
+          this.revision = 'revisar';
+          this.error.set('El egreso pendiente supera el efectivo disponible. Revisa el libro de caja.');
+          return;
+        }
         this.pendiente = { ...datos, clave };
         this.revision = 'reintentar';
       } else {

@@ -1199,6 +1199,124 @@ class PosOracleTest extends ClaveJwtPrueba {
         return nodo().put("tipo", tipo).put("cantidad", new BigDecimal(cantidad)).put("motivo", "Revisión");
     }
 
+    private ObjectNode egreso(String importe) {
+        return nodo().put("tipo", "EGRESO").put("importe", new BigDecimal(importe))
+                .put("motivo", "Retiro de prueba");
+    }
+
+    private JsonNode retirar(String importe, int estado, String llave) throws Exception {
+        return enviar(post(API + "cajas/" + caja + "/movimientos"), egreso(importe), estado, llave);
+    }
+
+    @Test
+    void egresoMenorUsaSoloElEfectivoAplicadoDelPagoMixto() throws Exception {
+        abrir();
+        movimiento("INGRESO", 7);
+        movimiento("EGRESO", 2);
+        var dto = solicitud(producto(18, 1), "INMEDIATO");
+        pagos(dto, pago("TARJETA", 8), pago("EFECTIVO", 15));
+        dinero(enviar(post(API + "ventas"), dto, 201, clave()), "vuelto", "5");
+        dinero(leer("cajas/abierta"), "esperado", "115");
+        retirar("114.99", 201, clave());
+        dinero(leer("cajas/abierta"), "esperado", "0.01");
+    }
+
+    @Test
+    void egresoIgualAlDisponiblePermiteRetirarElUltimoCentavo() throws Exception {
+        abrir();
+        retirar("99.99", 201, clave());
+        retirar("0.01", 201, clave());
+        dinero(leer("cajas/abierta"), "esperado", "0");
+        dinero(cerrar(0, 200), "diferencia", "0");
+    }
+
+    @Test
+    void egresoMayorAlDisponiblePorUnCentavoSeRechaza() throws Exception {
+        abrir();
+        assertThat(retirar("100.01", 409, clave()).path("codigo").asText())
+                .isEqualTo("EFECTIVO_INSUFICIENTE");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void egresosConcurrentesNoPuedenRetirarDosVecesElMismoEfectivo() throws Exception {
+        abrir();
+        String ruta = API + "cajas/" + caja + "/movimientos";
+        String solicitud = egreso("80").toString();
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> retiro = () -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                var respuesta = mvc.perform(post(ruta).header("Idempotency-Key", clave())
+                                .contentType(MediaType.APPLICATION_JSON).content(solicitud))
+                        .andReturn().getResponse();
+                if (respuesta.getStatus() == 409) {
+                    assertThat(json.readTree(respuesta.getContentAsByteArray()).path("codigo").asText())
+                            .isEqualTo("EFECTIVO_INSUFICIENTE");
+                }
+                return respuesta.getStatus();
+            };
+            var a = hilos.submit(retiro);
+            var b = hilos.submit(retiro);
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(revision()).isOne();
+        dinero(leer("cajas/abierta"), "esperado", "20");
+        dinero(cerrar(20, 200), "diferencia", "0");
+    }
+
+    @Test
+    void egresoNoSeRespaldaConTarjetaTransferenciaNiBilletera() throws Exception {
+        abrir();
+        movimiento("EGRESO", 100);
+        var dto = solicitud(producto(18, 1), "INMEDIATO");
+        pagos(dto, pago("TARJETA", 5), pago("TRANSFERENCIA", 6), pago("BILLETERA_QR", 7));
+        enviar(post(API + "ventas"), dto, 201, clave());
+        assertThat(retirar("0.01", 409, clave()).path("codigo").asText())
+                .isEqualTo("EFECTIVO_INSUFICIENTE");
+        dinero(leer("cajas/abierta"), "esperado", "0");
+    }
+
+    @Test
+    void egresoConfirmadoSeRecuperaConLaMismaClaveAunqueYaNoHayaSaldo() throws Exception {
+        abrir();
+        String llave = clave();
+        var asiento = retirar("100", 201, llave);
+        assertThat(retirar("100", 201, llave)).isEqualTo(asiento);
+        assertThat(revision()).isOne();
+        dinero(leer("cajas/abierta"), "esperado", "0");
+    }
+
+    @Test
+    void egresoRechazadoTrasReversionNoModificaLaCajaNiConsumeLaClave() throws Exception {
+        abrir();
+        var dto = solicitud(producto(18, 1), "INMEDIATO");
+        pagos(dto, pago("EFECTIVO", 10), pago("TRANSFERENCIA", 8));
+        long id = enviar(post(API + "ventas"), dto, 201, clave()).get("id").asLong();
+        dinero(leer("cajas/abierta"), "esperado", "110");
+        enviar(post(API + "ventas/" + id + "/anulacion"), motivo(), 200, clave());
+        var cajaAntes = leer("cajas/abierta");
+        dinero(cajaAntes, "esperado", "100");
+        var antes = conteos();
+        String llave = clave();
+        assertThat(retirar("110", 409, llave).path("codigo").asText()).isEqualTo("EFECTIVO_INSUFICIENTE");
+        assertThat(leer("cajas/abierta")).isEqualTo(cajaAntes);
+        assertThat(conteos()).isEqualTo(antes);
+        mvc.perform(get(API + "cajas/movimientos/confirmacion").header("Idempotency-Key", llave))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrado").value(false));
+    }
+
+    @Test
+    void egresoDeCajaCerradaConservaElArqueoYRechazaPorCierre() throws Exception {
+        abrir();
+        cerrar(100, 200);
+        var arqueo = leer("cajas/" + caja);
+        assertThat(retirar("101", 409, clave()).path("codigo").asText()).isEqualTo("CAJA_CERRADA");
+        assertThat(leer("cajas/" + caja)).isEqualTo(arqueo);
+        assertThat(numero("select count(*) from MOV_CAJA where CAJA_ID=?", caja)).isZero();
+    }
+
     @Test
     void movimientoRepetidoSoloRecuperaElAsientoDeLaMismaCuentaYCaja() throws Exception {
         abrir();

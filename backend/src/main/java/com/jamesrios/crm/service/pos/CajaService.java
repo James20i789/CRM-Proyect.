@@ -3,6 +3,7 @@ package com.jamesrios.crm.service.pos;
 import com.jamesrios.crm.dto.request.pos.*;
 import com.jamesrios.crm.dto.response.pos.*;
 import com.jamesrios.crm.entity.pos.Caja;
+import com.jamesrios.crm.entity.pos.TipoManual;
 import com.jamesrios.crm.exception.*;
 import com.jamesrios.crm.repository.pos.*;
 import com.jamesrios.crm.service.NegocioConfigService;
@@ -39,8 +40,19 @@ public class CajaService {
 
     @Transactional
     public MovimientoCajaResponseDTO manual(long id, MovimientoCajaRequestDTO dto) {
-        bloquearAbierta(id);
+        Caja caja = bloquearAbierta(id);
+        if (dto.tipo() == TipoManual.EGRESO) {
+            BigDecimal disponible = efectivoDisponible(caja, libro.resumen(id));
+            if (dto.importe().compareTo(disponible) > 0) {
+                throw new ConflictoNegocioException(
+                        "EFECTIVO_INSUFICIENTE", "El egreso supera el efectivo disponible en caja.");
+            }
+        }
         return libro.manual(id, dto.tipo(), dto.importe(), dto.motivo().strip());
+    }
+
+    private BigDecimal efectivoDisponible(Caja caja, CajaLibroRepository.ResumenLibro resumen) {
+        return caja.getMontoInicial().add(resumen.netoEfectivo());
     }
 
     @Transactional
@@ -56,7 +68,7 @@ public class CajaService {
             throw new ConflictoNegocioException(
                     "PEDIDOS_PENDIENTES", "Resuelva los pedidos pendientes de cobro.");
         }
-        BigDecimal esperado = caja.getMontoInicial().add(resumen.netoEfectivo());
+        BigDecimal esperado = efectivoDisponible(caja, resumen);
         comprobarImporte(esperado);
         comprobarImporte(dto.contado().subtract(esperado));
         caja.cerrar(esperado, dto.contado());
@@ -108,9 +120,7 @@ public class CajaService {
 
     private CajaResponseDTO respuesta(Caja c) {
         var resumen = c.getCierre() == null ? libro.resumen(c.getId()) : null;
-        BigDecimal esperado = resumen == null
-                ? c.getEsperado()
-                : c.getMontoInicial().add(resumen.netoEfectivo());
+        BigDecimal esperado = resumen == null ? c.getEsperado() : efectivoDisponible(c, resumen);
         return new CajaResponseDTO(
                 c.getId(),
                 c.getEstado(),

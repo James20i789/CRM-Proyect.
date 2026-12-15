@@ -67,12 +67,15 @@ class CajaInterrumpida(unittest.TestCase):
         if peticion.method == "GET" and peticion.url.endswith("/movimientos/confirmacion"):
             self.consultas.append(peticion.headers["idempotency-key"])
 
-    def interrumpir(self, corte, tipo="INGRESO"):
-        self.pagina.route("**/movimientos", corte, times=1)
+    def preparar_movimiento(self, tipo, importe):
         self.boton("Registrar movimiento").click()
         self.campo("Tipo de movimiento").select_option(tipo)
         self.campo("Motivo").fill(self.motivo)
-        self.campo("Importe").fill("10")
+        self.campo("Importe").fill(importe)
+
+    def interrumpir(self, corte, tipo="INGRESO", importe="10"):
+        self.preparar_movimiento(tipo, importe)
+        self.pagina.route("**/movimientos", corte, times=1)
         self.boton("Guardar movimiento").click()
         expect(self.boton("Verificar movimiento")).to_be_visible()
         expect(self.boton("Cerrar caja")).to_have_count(0)
@@ -86,6 +89,90 @@ class CajaInterrumpida(unittest.TestCase):
         filas = self.solicitar(self.ruta + "/movimientos")["items"]
         self.assertEqual(len(filas), 1)
         self.assertEqual(filas[0]["motivo"], self.motivo)
+
+    def test_egreso_actualiza_el_saldo_bloquea_el_exceso_y_permite_el_importe_exacto(self):
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "EGRESO", "importe": 79.99, "motivo": "Retiro previo",
+        })
+        self.preparar_movimiento("EGRESO", "20.02")
+        dialogo = self.pagina.get_by_role("dialog")
+        expect(dialogo.get_by_text("Efectivo disponible", exact=True).locator("..")).to_contain_text("20.01")
+        expect(dialogo.get_by_role("alert")).to_contain_text("supera el efectivo disponible")
+        guardar = self.boton("Guardar movimiento")
+        expect(guardar).to_be_disabled()
+        self.campo("Importe").press("Enter")
+        self.assertEqual(self.envios, [])
+        self.campo("Tipo de movimiento").select_option("INGRESO")
+        expect(guardar).to_be_enabled()
+        self.campo("Tipo de movimiento").select_option("EGRESO")
+        self.campo("Importe").fill("20.01")
+        expect(guardar).to_be_enabled()
+        guardar.click()
+        expect(self.pagina.get_by_text("Movimiento registrado.", exact=False)).to_be_visible()
+        self.assertEqual(len(self.envios), 1)
+        self.assertEqual(self.solicitar(self.ruta)["esperado"], 0)
+
+    def test_cobros_digitales_no_habilitan_el_egreso_en_una_caja_sin_efectivo(self):
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "EGRESO", "importe": 100, "motivo": "Retiro inicial",
+        })
+        categoria = self.solicitar("categorias", {"nombre": self.motivo})
+        producto = self.solicitar("productos", {
+            "nombre": self.motivo, "categoriaId": categoria["id"], "precioFinal": 30,
+            "controlaStock": False, "stockActual": 0, "stockMinimo": 0,
+        })
+        self.solicitar("ventas", {
+            "cabecera": {"cajaId": self.caja, "canal": "MOSTRADOR", "modalidad": "INMEDIATO"},
+            "detalles": [{"productoId": producto["id"], "cantidad": 1}],
+            "pagos": [{"metodo": m, "recibido": 10} for m in ("TARJETA", "TRANSFERENCIA", "BILLETERA_QR")],
+        })
+        self.preparar_movimiento("EGRESO", "0.01")
+        expect(self.pagina.get_by_role("alert")).to_contain_text("supera el efectivo disponible")
+        expect(self.boton("Guardar movimiento")).to_be_disabled()
+        self.assertEqual(self.envios, [])
+        self.assertEqual(self.solicitar(self.ruta)["esperado"], 0)
+
+    def test_egreso_de_otra_terminal_durante_el_formulario_actualiza_el_libro_tras_el_rechazo(self):
+        self.preparar_movimiento("EGRESO", "80")
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "EGRESO", "importe": 80, "motivo": "Retiro en otra terminal",
+        })
+        with self.pagina.expect_response(lambda r: r.url.endswith("/movimientos") and r.request.method == "POST") as envio:
+            self.boton("Guardar movimiento").click()
+        self.assertEqual(envio.value.status, 409)
+        self.assertEqual(envio.value.json()["codigo"], "EFECTIVO_INSUFICIENTE")
+        expect(self.pagina.get_by_role("alert")).to_contain_text("supera el efectivo disponible")
+        expect(self.pagina.get_by_role("row").filter(has_text="Retiro en otra terminal")).to_be_visible()
+        expect(self.pagina.get_by_role("row").filter(has_text=self.motivo)).to_have_count(0)
+        self.assertEqual(self.solicitar(self.ruta)["esperado"], 20)
+        self.assertEqual(len(self.solicitar(self.ruta + "/movimientos")["items"]), 1)
+        self.pagina.reload(wait_until="networkidle")
+        expect(self.boton("Verificar movimiento")).to_have_count(0)
+        self.assertEqual(len(self.envios), 1)
+
+    def test_recupera_el_egreso_confirmado_aunque_el_saldo_sea_cero(self):
+        def cortar_respuesta(ruta):
+            self.assertEqual(ruta.fetch().status, 201)
+            ruta.abort()
+
+        self.interrumpir(cortar_respuesta, "EGRESO", "100")
+        self.boton("Verificar movimiento").click()
+        expect(self.pagina.get_by_text("Movimiento recuperado.", exact=False)).to_be_visible()
+        self.assertEqual(len(self.envios), 1)
+        self.comprobar_asiento(0)
+
+    def test_egreso_sin_confirmar_no_se_reenvia_si_otra_terminal_agoto_el_saldo(self):
+        self.interrumpir(lambda ruta: ruta.abort(), "EGRESO")
+        self.solicitar(self.ruta + "/movimientos", {
+            "tipo": "EGRESO", "importe": 100, "motivo": "Retiro en otra terminal",
+        })
+        self.boton("Verificar movimiento").click()
+        expect(self.pagina.get_by_role("alert")).to_contain_text("supera el efectivo disponible")
+        expect(self.boton("Reintentar el mismo movimiento")).to_have_count(0)
+        self.boton("Ya revisé el libro").click()
+        expect(self.boton("Registrar movimiento")).to_be_visible()
+        self.assertEqual(len(self.envios), 1)
+        self.assertEqual(self.solicitar(self.ruta)["revisionLibro"], 1)
 
     def test_recupera_ingreso_confirmado_sin_duplicar_tras_corte_y_recarga(self):
         def cortar_respuesta(ruta):

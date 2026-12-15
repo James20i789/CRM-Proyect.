@@ -22,6 +22,9 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F16 · Indicaciones del pedido | Detección de modificadores renombrados o dados de baja, corrección por línea y conservación de las indicaciones en el ticket | Disponible |
 | F17 · Cobro al entregar | Recuperación por cuenta del comprobante original y reintento manual del mismo cobro tras un corte de red | Disponible |
 | F18 · Reserva de puntos | Protección de canjes simultáneos y consulta de saldos en el POS y la ficha del cliente | Disponible |
+| F19 · Egresos de caja | Validación del efectivo disponible con la caja bloqueada y aviso preventivo en Angular | Disponible |
+
+**Candidata principal para la Fase 20, pendiente de aprobación.** Proteger las anulaciones frente a cobros simultáneos. Si otra terminal cobra mientras el operador revisa la anulación de un pedido pendiente, se deberá comprobar el estado dentro de la transacción y pedir una nueva confirmación antes de revertir el cobro.
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -180,6 +183,14 @@ Oracle bloquea la fila del cliente al validar el canje. El saldo disponible es e
 - Al cobrar, se descuenta el canje del acumulado y se extingue su reserva en la misma transacción. Si el cobro falla, se conserva la reserva. Cancelar el pedido sin cobrar la libera.
 - Si anular la venta que generó los puntos dejaría otra reserva sin respaldo, la API rechaza la anulación con `409 PUNTOS_RESERVADOS`. Si un pedido anterior ya carece de respaldo, el cobro devuelve `409 RESERVA_SIN_SALDO`. Revisa los pedidos pendientes y el saldo antes de reintentar.
 
+#### Egresos manuales y efectivo disponible
+
+En **Caja → Registrar movimiento → Egreso**, el formulario muestra el efectivo disponible según el libro actualizado al abrirlo. Puedes retirar hasta el último centavo. Si el importe supera el saldo, **Guardar movimiento** queda deshabilitado.
+
+El efectivo disponible es el monto inicial más los ingresos manuales y los cobros en efectivo aplicados, menos los egresos manuales y las reversiones en efectivo. Se descuenta el vuelto al calcular el efectivo aplicado. Los pagos y reversos por tarjeta, transferencia o billetera digital quedan fuera del cálculo.
+
+La API vuelve a calcular el saldo con la caja bloqueada en Oracle antes de registrar cada egreso. Si dos terminales intentan retirar 80 cada una de una caja con 100, solo se registra un retiro. La otra recibe `409 EFECTIVO_INSUFICIENTE` y el libro conserva un saldo de 20. Angular actualiza el libro para que el cajero revise el importe. Esta validación se aplica únicamente a egresos manuales. Las anulaciones mantienen su política de reversión íntegra.
+
 #### Cierre con movimientos simultáneos
 
 1. Al pulsar **Cerrar caja**, Angular actualiza el libro y conserva la revisión de la caja abierta. Para una integración REST, consulta `GET /api/v1/cajas/abierta` antes de contar. Guarda el `id` y la `revisionLibro` de esa respuesta.
@@ -197,7 +208,7 @@ Conserva la pestaña. Pulsa **Verificar movimiento** o recarga Caja. La consulta
 | Resultado | Acción del cajero |
 |---|---|
 | `registrado: true` | Comprueba el número de asiento y la caja que muestra **Movimiento recuperado**. El registro sigue disponible después del cierre. |
-| `registrado: false` y caja original abierta | Revisa el tipo, importe y motivo. **Reintentar el mismo movimiento** conserva la caja, los datos y la clave originales. El envío requiere confirmación manual. |
+| `registrado: false` y caja original abierta | Revisa el tipo, importe y motivo. **Reintentar el mismo movimiento** conserva la caja, los datos y la clave originales. El envío requiere confirmación manual. Si el egreso supera el saldo actual, revisa el libro y vuelve a consultar antes de reenviar. |
 | Sin respuesta o `503` | Vuelve a consultar cuando regrese la conexión. El reenvío permanece bloqueado. |
 | Caja original cerrada, borrador ilegible o clave en conflicto | Revisa el libro original antes de descartar el intento local. El sistema impide trasladarlo a otra caja. |
 

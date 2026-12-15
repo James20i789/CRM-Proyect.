@@ -149,7 +149,14 @@
               <option value="INGRESO">Ingreso</option>
               <option value="EGRESO">Egreso</option>
             </select></label
-          ><label>Motivo<input name="motivo" required maxlength="250" [(ngModel)]="motivo" /></label>
+          >
+          @if (tipo === 'EGRESO' && abierta; as caja) {
+            <div class="par">
+              <span>Efectivo disponible</span>
+              <b>{{ negocio.moneda(caja.esperado, caja.moneda) }}</b>
+            </div>
+          }
+          <label>Motivo<input name="motivo" required maxlength="250" [(ngModel)]="motivo" /></label>
         }
         <label
           >{{
@@ -165,6 +172,8 @@
         /></label>
         @if (f.hasError('decimales', 'importe')) {
           <p class="alerta error" role="alert">El importe de caja admite hasta 2 decimales.</p>
+        } @else if (egresoSinFondos) {
+          <p class="alerta error" role="alert">El egreso supera el efectivo disponible en caja.</p>
         }
         @if (modal === 'cierre' && abierta; as c) {
           <div class="totales">
@@ -182,7 +191,7 @@
       <div class="pie">
         <button type="button" class="btn" (click)="modal = ''" [disabled]="guardando()">Cancelar</button
         ><button class="btn primario"
-          [disabled]="f.invalid || guardando() || (modal === 'movimiento' && !motivo.trim())">
+          [disabled]="f.invalid || guardando() || egresoSinFondos || (modal === 'movimiento' && !motivo.trim())">
           {{
             modal === 'cierre'
               ? 'Confirmar cierre'
