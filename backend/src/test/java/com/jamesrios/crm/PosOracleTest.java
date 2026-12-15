@@ -1450,6 +1450,256 @@ class PosOracleTest extends ClaveJwtPrueba {
         assertThat(leer("cajas/" + caja).path("estado").asText()).isEqualTo("CERRADA");
     }
 
+    private long pedidoParaAnular(long producto) throws Exception {
+        return enviar(post(API + "ventas"), solicitud(producto, "AL_ENTREGAR"), 201, clave())
+                .get("id").asLong();
+    }
+
+    private ObjectNode anulacion(String cobro, String servicio) {
+        return motivo().put("estadoCobroEsperado", cobro).put("estadoServicioEsperado", servicio);
+    }
+
+    private ObjectNode pagoEnEfectivo(int importe) {
+        var dto = nodo();
+        pagos(dto, pago("EFECTIVO", importe));
+        return dto;
+    }
+
+    private JsonNode anular(long id, ObjectNode dto, int estado, String llave) throws Exception {
+        return enviar(post(API + "ventas/" + id + "/anulacion"), dto, estado, llave);
+    }
+
+    private void rechazarAnulacion(long id, ObjectNode dto, String llave) throws Exception {
+        assertThat(anular(id, dto, 409, llave).path("codigo").asText())
+                .isEqualTo("ESTADO_PEDIDO_MODIFICADO");
+    }
+
+    private long anulaciones(long id) {
+        return numero("select count(*) from BITACORA_EVENTO where EVENTO='ANULACION' and REGISTRO_ID=?", id);
+    }
+
+    @Test
+    void b01AnulacionSoloConMotivoConservaElContratoAnterior() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        entregar(id);
+        enviar(post(API + "ventas/" + id + "/cobro"), pagoEnEfectivo(18), 200, clave());
+        assertThat(anular(id, motivo(), 200, clave()).path("estadoCobro").asText()).isEqualTo("ANULADO");
+        assertThat(anular(id, motivo(), 409, clave()).path("codigo").asText()).isEqualTo("YA_ANULADO");
+        dinero(leer("cajas/abierta"), "esperado", "100");
+    }
+
+    @Test
+    void b02AnulacionPendienteLiberaSoloLasReservasDelPedido() throws Exception {
+        abrir();
+        acumularDiezPuntos();
+        long p = producto(18, 2);
+        long id = enviar(post(API + "ventas"), conCanje(p, "AL_ENTREGAR", 8), 201, clave()).get("id").asLong();
+        verificarPuntos(10, 8);
+        assertThat(disponible(p)).isOne();
+        long libro = revision();
+        anular(id, anulacion("PENDIENTE", "PENDIENTE"), 200, clave());
+        verificarPuntos(10, 0);
+        assertThat(disponible(p)).isEqualByComparingTo("2");
+        assertThat(revision()).isEqualTo(libro);
+        assertThat(anulaciones(id)).isOne();
+    }
+
+    @Test
+    void b03AnulacionPagadaConfirmadaRevierteUnaSolaVez() throws Exception {
+        abrir();
+        long p = producto(118, 3);
+        long id = pedidoParaAnular(p);
+        entregar(id);
+        var pago = nodo();
+        pagos(pago, pago("EFECTIVO", 18), pago("TARJETA", 100));
+        enviar(post(API + "ventas/" + id + "/cobro"), pago, 200, clave());
+        verificarPuntos(10, 0);
+        var dto = anulacion("PAGADO", "ENTREGADO");
+        String llave = clave();
+        var respuesta = anular(id, dto, 200, llave);
+        assertThat(anular(id, dto, 200, llave)).isEqualTo(respuesta);
+        assertThat(respuesta.path("estadoCobro").asText()).isEqualTo("ANULADO");
+        assertThat(anulaciones(id)).isOne();
+        assertThat(revision()).isEqualTo(4);
+        dinero(leer("cajas/abierta"), "esperado", "100");
+        assertThat(stock(p)).isEqualByComparingTo("3");
+        verificarPuntos(0, 0);
+    }
+
+    @Test
+    void b04CobroDeOtraTerminalImpideAnularConElEstadoAnterior() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        entregar(id);
+        var observada = anulacion("PENDIENTE", "ENTREGADO");
+        var ticket = enviar(post(API + "ventas/" + id + "/cobro").with(otroOperador()),
+                pagoEnEfectivo(18), 200, clave());
+        rechazarAnulacion(id, observada, clave());
+        var actual = leer("ventas/" + id);
+        assertThat(actual.get("ticket")).isEqualTo(ticket.get("ticket"));
+        assertThat(actual.get("estadoCobro").asText()).isEqualTo("PAGADO");
+        dinero(leer("cajas/abierta"), "esperado", "118");
+    }
+
+    @Test
+    void b05CambioSoloEnCocinaMantieneElPedidoYLaReserva() throws Exception {
+        abrir();
+        long p = producto(18, 2);
+        long id = pedidoParaAnular(p);
+        estado(id, "EN_PREPARACION", 200);
+        rechazarAnulacion(id, anulacion("PENDIENTE", "PENDIENTE"), clave());
+        assertThat(leer("ventas/" + id).get("estadoServicio").asText()).isEqualTo("EN_PREPARACION");
+        assertThat(disponible(p)).isOne();
+        assertThat(revision()).isZero();
+    }
+
+    @Test
+    void b06CambioDeAmbosEstadosExigeNuevaConfirmacion() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        entregar(id);
+        enviar(post(API + "ventas/" + id + "/cobro"), pagoEnEfectivo(18), 200, clave());
+        rechazarAnulacion(id, anulacion("PENDIENTE", "PENDIENTE"), clave());
+        assertThat(anulaciones(id)).isZero();
+        anular(id, anulacion("PAGADO", "ENTREGADO"), 200, clave());
+        rechazarAnulacion(id, anulacion("PAGADO", "ENTREGADO"), clave());
+        assertThat(anulaciones(id)).isOne();
+    }
+
+    @Test
+    void b07AnulacionConEstadosIncompletosOInvalidosEsErrorDeValidacion() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        var antes = conteos();
+        var servicioNoTextual = motivo().put("estadoCobroEsperado", "PENDIENTE");
+        servicioNoTextual.putObject("estadoServicioEsperado");
+        for (var dto : List.of(
+                motivo().put("estadoCobroEsperado", "PENDIENTE"),
+                motivo().put("estadoServicioEsperado", "PENDIENTE"),
+                anulacion("COBRADO", "ENTREGADO"), anulacion("PENDIENTE", "PAGADO"),
+                anulacion("", ""), anulacion("PENDIENTE", null), anulacion(null, null),
+                motivo().putNull("estadoCobroEsperado"),
+                anulacion("PENDIENTE", "LISTO").put("estadoCobroEsperado", false),
+                servicioNoTextual,
+                anulacion("PENDIENTE", "LISTO").put("estadoServicioEsperado", 1))) {
+            assertThat(anular(id, dto, 400, clave()).get("codigo").asText()).isEqualTo("VALIDACION");
+        }
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(anulaciones(id)).isZero();
+    }
+
+    @Test
+    void b08CobroYAnulacionSimultaneosSoloPermitenUnaOperacion() throws Exception {
+        abrir();
+        long p = producto(118, 2);
+        long id = pedidoParaAnular(p);
+        entregar(id);
+        String ruta = API + "ventas/" + id;
+        var inicio = new CyclicBarrier(2);
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            var cobro = hilos.submit(() -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(ruta + "/cobro").with(otroOperador())
+                                .header("Idempotency-Key", clave()).contentType(MediaType.APPLICATION_JSON)
+                                .content(pagoEnEfectivo(118).toString()))
+                        .andReturn().getResponse();
+            });
+            var cancelacion = hilos.submit(() -> {
+                inicio.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(ruta + "/anulacion")
+                                .header("Idempotency-Key", clave()).contentType(MediaType.APPLICATION_JSON)
+                                .content(anulacion("PENDIENTE", "ENTREGADO").toString()))
+                        .andReturn().getResponse();
+            });
+            var pago = cobro.get(15, TimeUnit.SECONDS);
+            var anular = cancelacion.get(15, TimeUnit.SECONDS);
+            assertThat(List.of(pago.getStatus(), anular.getStatus())).containsExactlyInAnyOrder(200, 409);
+            boolean pagado = pago.getStatus() == 200;
+            var rechazo = pagado ? anular : pago;
+            assertThat(json.readTree(rechazo.getContentAsByteArray()).get("codigo").asText())
+                    .isEqualTo(pagado ? "ESTADO_PEDIDO_MODIFICADO" : "COBRO_NO_PERMITIDO");
+            assertThat(leer("ventas/" + id).get("estadoCobro").asText()).isEqualTo(pagado ? "PAGADO" : "ANULADO");
+            assertThat(anulaciones(id)).isEqualTo(pagado ? 0 : 1);
+            assertThat(revision()).isEqualTo(pagado ? 1 : 0);
+            dinero(leer("cajas/abierta"), "esperado", pagado ? "218" : "100");
+            assertThat(stock(p)).isEqualByComparingTo(pagado ? "1" : "2");
+            assertThat(disponible(p)).isEqualByComparingTo(stock(p));
+            verificarPuntos(pagado ? 10 : 0, 0);
+        }
+    }
+
+    @Test
+    void b09AnulacionDesactualizadaNoDeshaceUnCanjeNiDesprotegeLasReservas() throws Exception {
+        abrir();
+        long origen = acumularDiezPuntos();
+        long p = producto(8, 2);
+        long id = enviar(post(API + "ventas"), conCanje(p, "AL_ENTREGAR", 8), 201, clave()).get("id").asLong();
+        var rechazo = anular(origen, anulacion("PAGADO", "PENDIENTE"), 409, clave());
+        assertThat(rechazo.get("codigo").asText()).isEqualTo("PUNTOS_RESERVADOS");
+        verificarPuntos(10, 8);
+        entregar(id);
+        var pago = nodo();
+        pagos(pago);
+        enviar(post(API + "ventas/" + id + "/cobro"), pago, 200, clave());
+        rechazarAnulacion(id, anulacion("PENDIENTE", "ENTREGADO"), clave());
+        verificarPuntos(2, 0);
+        assertThat(metrica("NUM_COMPRAS")).isEqualByComparingTo("2");
+        assertThat(metrica("TOTAL_GASTADO")).isEqualByComparingTo("118");
+        assertThat(numero("select count(*) from MOV_PUNTOS where CLIENTE_ID=? and TIPO='REVERSO'", cliente)).isZero();
+    }
+
+    @Test
+    void b10ConflictoNoDejaEfectosParcialesNiConsumeLaClave() throws Exception {
+        abrir();
+        long p = producto(118, 2);
+        long id = pedidoParaAnular(p);
+        entregar(id);
+        enviar(post(API + "ventas/" + id + "/cobro"), pagoEnEfectivo(118), 200, clave());
+        var antes = conteos();
+        var venta = leer("ventas/" + id);
+        var libro = leer("cajas/" + caja + "/movimientos");
+        String llave = clave();
+        rechazarAnulacion(id, anulacion("PENDIENTE", "ENTREGADO"), llave);
+        assertThat(conteos()).isEqualTo(antes);
+        assertThat(leer("ventas/" + id)).isEqualTo(venta);
+        assertThat(leer("cajas/" + caja + "/movimientos")).isEqualTo(libro);
+        assertThat(stock(p)).isOne();
+        assertThat(anulaciones(id)).isZero();
+        assertThat(numero("select count(*) from SOLICITUD_POS where CLAVE=?", llave)).isZero();
+        verificarPuntos(10, 0);
+    }
+
+    @Test
+    void b11LaHuellaHistoricaConSoloMotivoPermiteRecuperarLaRespuesta() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        String llave = clave();
+        var respuesta = anular(id, motivo(), 200, llave);
+        var anterior = nodo().put("usuarioId", 1);
+        anterior.set("datos", motivo());
+        var hash = java.security.MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(anterior));
+        assertThat(db.queryForObject("select HUELLA from SOLICITUD_POS where CLAVE=?", String.class, llave))
+                .isEqualTo(HexFormat.of().formatHex(hash));
+        assertThat(anular(id, motivo(), 200, llave)).isEqualTo(respuesta);
+        assertThat(anulaciones(id)).isOne();
+    }
+
+    @Test
+    void b12ClaveConfirmadaNoAdmiteCambiosDeEstadoNiDeCuenta() throws Exception {
+        abrir();
+        long id = pedidoParaAnular(producto(18, 2));
+        String llave = clave();
+        var dto = anulacion("PENDIENTE", "PENDIENTE");
+        anular(id, dto, 200, llave);
+        for (var cambio : List.of(anulacion("PAGADO", "PENDIENTE"), anulacion("PENDIENTE", "LISTO"), motivo())) {
+            assertThat(anular(id, cambio, 409, llave).get("codigo").asText()).isEqualTo("CLAVE_REUTILIZADA");
+        }
+        rechazarOtraCuenta(post(API + "ventas/" + id + "/anulacion")
+                .contentType(MediaType.APPLICATION_JSON).content(dto.toString()), llave);
+        assertThat(anulaciones(id)).isOne();
+    }
+
     private List<Long> conteos() {
         return List.of(
                         "PEDIDO",

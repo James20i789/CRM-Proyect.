@@ -130,6 +130,12 @@ public class VentaController {
     }
 
     @PostMapping("/{id}/anulacion")
+    @Operation(summary = "Anular el pedido o revertir su cobro",
+            description = "Envíe estadoCobroEsperado y estadoServicioEsperado tal como se mostraron "
+                    + "al operador. Omitir ambos conserva la anulación sin comprobación de estados. "
+                    + "Un par incompleto o inválido devuelve 400 VALIDACION. Si el estado cambió, "
+                    + "la API devuelve 409 ESTADO_PEDIDO_MODIFICADO sin anular. Consulte el pedido "
+                    + "y solicite otra confirmación antes de enviar una nueva solicitud.")
     public VentaResponseDTO anular(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable @Positive long id,

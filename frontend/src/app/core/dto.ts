@@ -418,6 +418,8 @@ export interface TopProductosResponseDTO {
 
 export interface VentaAnulacionRequestDTO {
   motivo: string;
+  estadoCobroEsperado?: VentaResponseDTO['estadoCobro'];
+  estadoServicioEsperado?: VentaResponseDTO['estadoServicio'];
 }
 
 export interface VentaCabeceraRequestDTO {
@@ -515,7 +517,7 @@ export interface VentaResponseDTO {
   direccionEntrega: string | null;
   estado: string;
   estadoServicio: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'ANULADO';
-  estadoCobro: string;
+  estadoCobro: 'PENDIENTE' | 'PAGADO' | 'ANULADO';
   apertura: string;
   fechaCobro: string | null;
   ticket: string | null;

@@ -269,7 +269,7 @@ export class Api {
   avanzar(id: number, estado: D.VentaEstadoRequestDTO['estado']) {
     return this.comando<D.VentaResponseDTO>('ventas/' + id + '/estado', { estado }, 'PATCH');
   }
-  anular(id: number, motivo: string) {
-    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/anulacion', { motivo });
+  anular(id: number, solicitud: Required<D.VentaAnulacionRequestDTO>) {
+    return this.comando<D.VentaResponseDTO>('ventas/' + id + '/anulacion', solicitud);
   }
 }

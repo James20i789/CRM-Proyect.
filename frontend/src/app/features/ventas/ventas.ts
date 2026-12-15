@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -9,6 +10,7 @@ import * as D from '../../core/dto';
 import { Canal, Estado, Metodo, metodos } from '../../core/api';
 import { AuthService } from '../../core/auth';
 import { Paginador, VistaPaginada } from '../../shared/paginador';
+import { mensajeError } from '../../shared/vista';
 import { CobroPedido } from './cobro-pedido';
 @Component({
   imports: [Paginador, FormsModule, RouterLink, EstadoVista, Dialogo, Pago, Icono],
@@ -33,9 +35,11 @@ export class Ventas extends VistaPaginada implements OnChanges {
   venta?: D.VentaResponseDTO;
   modal: '' | 'detalle' | 'cobro' | 'anular' | 'recuperado' = '';
   motivo = '';
+  revisionAnulacion?: { id: number; mensaje: string };
   habilitado = true;
   ngOnChanges() {
     this.modal = '';
+    this.revisionAnulacion = undefined;
     this.pagina = 0;
     this.aviso.set('');
     if (this.vista !== 'mesas' && this.auth.permite('caja')) void this.verificarCobro();
@@ -135,7 +139,58 @@ export class Ventas extends VistaPaginada implements OnChanges {
       }
     });
   }
+  iniciarAnulacion(v: D.VentaResponseDTO) {
+    if (this.guardando() || this.modal !== 'detalle' || this.caja !== v.cajaId || v.estadoCobro === 'ANULADO') return;
+    this.venta = { ...v };
+    this.motivo = '';
+    this.error.set('');
+    this.modal = 'anular';
+  }
+
   anular(v: D.VentaResponseDTO) {
-    return this.accion(() => this.api.anular(v.id, this.motivo));
+    if (this.modal !== 'anular' || this.venta !== v || !this.motivo.trim()) return;
+    return this.escribir(async () => {
+      try {
+        this.venta = await this.api.anular(v.id, {
+          motivo: this.motivo,
+          estadoCobroEsperado: v.estadoCobro,
+          estadoServicioEsperado: v.estadoServicio,
+        });
+      } catch (error) {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 409) throw error;
+        const detalle: Partial<D.ApiErrorResponseDTO> | null = error.error;
+        if (!['ESTADO_PEDIDO_MODIFICADO', 'CAJA_CERRADA', 'YA_ANULADO'].includes(detalle?.codigo ?? '')) {
+          throw error;
+        }
+        this.modal = '';
+        this.venta = undefined;
+        this.motivo = '';
+        this.caja = null;
+        this.revisionAnulacion = { id: v.id, mensaje: mensajeError(error) };
+        await this.recargarComprobante();
+        return;
+      }
+      this.modal = 'detalle';
+      this.motivo = '';
+      this.aviso.set('Anulación confirmada.');
+      await this.actualizar();
+    });
+  }
+
+  volverAConsultar() {
+    return this.escribir(() => this.recargarComprobante());
+  }
+
+  private async recargarComprobante() {
+    const revision = this.revisionAnulacion;
+    if (!revision) return;
+    await this.actualizar();
+    if (this.error() || this.revisionAnulacion !== revision) return;
+    // El pedido puede haber salido del filtro o de la página que estaba abierta.
+    const actual = await this.api.venta(revision.id);
+    if (this.revisionAnulacion !== revision) return;
+    this.revisionAnulacion = undefined;
+    this.ver(actual);
+    this.error.set(revision.mensaje);
   }
 }

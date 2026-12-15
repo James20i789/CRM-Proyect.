@@ -12,7 +12,7 @@
       }}
     </p>
   </div>
-  @if (cobro.revision === 'normal') {
+  @if (cobro.revision === 'normal' && !revisionAnulacion) {
     <div class="acciones">
       <button class="btn" (click)="actualizar()"><app-icono nombre="recargar" /> Actualizar</button>
       @if (auth.permite('pos')) { <a class="btn primario" routerLink="/pos"><app-icono nombre="mas" /> Nueva venta</a> }
@@ -23,10 +23,16 @@
   [error]="modal ? '' : error()"
   [aviso]="aviso()"
   [cargando]="cargando()"
-  [reintento]="cobro.revision === 'normal'"
+  [reintento]="cobro.revision === 'normal' && !revisionAnulacion"
   (reintentar)="actualizar()"
 />
-@if (cobro.revision !== 'normal') {
+@if (revisionAnulacion; as revision) {
+  <section class="panel revision" aria-live="polite">
+    <h2>Revisar pedido #{{ revision.id }}</h2>
+    <p>La anulación se detuvo. Consulta el comprobante actualizado antes de continuar.</p>
+    <button class="btn" [disabled]="guardando()" (click)="volverAConsultar()">Volver a consultar</button>
+  </section>
+} @else if (cobro.revision !== 'normal') {
   <section class="panel revision" aria-live="polite">
     <h2>Cobro pendiente de verificación</h2>
     @if (guardando()) {
@@ -227,8 +233,8 @@
               {{ etiqueta(e) }}
             </button>
           }
-          @if (caja === v.cajaId && v.estado !== 'ANULADO') {
-            <button class="btn peligro" [disabled]="guardando()" (click)="motivo = ''; modal = 'anular'">
+          @if (caja === v.cajaId && v.estadoCobro !== 'ANULADO') {
+            <button class="btn peligro" [disabled]="guardando()" (click)="iniciarAnulacion(v)">
               Anular
             </button>
             @if (v.estadoServicio === 'ENTREGADO' && v.estadoCobro === 'PENDIENTE') {
@@ -252,11 +258,24 @@
     />
   }
   @if (modal === 'anular') {
-    <app-dialogo titulo="Anular venta" [ocupado]="guardando()" (cerrar)="modal = 'detalle'"
-      ><app-estado [error]="error()" /><label
-        >Motivo de anulación<textarea [(ngModel)]="motivo" maxlength="250"></textarea>
+    <app-dialogo [titulo]="v.ticket ? 'Anular venta ' + v.ticket : 'Anular pedido #' + v.id"
+      [ocupado]="guardando()" (cerrar)="modal = 'detalle'">
+      <app-estado [error]="error()" />
+      <div class="fila">
+        <span class="etiqueta">Servicio · {{ etiqueta(v.estadoServicio) }}</span>
+        <span class="etiqueta">Cobro · {{ etiqueta(v.estadoCobro) }}</span>
+      </div>
+      <div class="par total"><span>Total</span><b>{{ negocio.moneda(v.total, v.moneda) }}</b></div>
+      @if (v.estadoCobro === 'PAGADO') {
+        <p class="alerta espera">Se revertirá el cobro y se desharán los movimientos de inventario y puntos de la venta.</p>
+      } @else {
+        <p>Se cancelará el pedido y se liberarán sus reservas de inventario y puntos.</p>
+      }
+      <label>Motivo de anulación
+        <textarea [(ngModel)]="motivo" maxlength="250"></textarea>
       </label>
       <div class="pie">
+        <button class="btn" [disabled]="guardando()" (click)="modal = 'detalle'">Cancelar</button>
         <button class="btn peligro" [disabled]="!motivo.trim() || guardando()" (click)="anular(v)">
           Confirmar anulación
         </button>

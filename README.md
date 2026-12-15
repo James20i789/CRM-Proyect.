@@ -23,8 +23,7 @@ Sistema modular para cafeterías, pollerías, restaurantes y pequeños comercios
 | F17 · Cobro al entregar | Recuperación por cuenta del comprobante original y reintento manual del mismo cobro tras un corte de red | Disponible |
 | F18 · Reserva de puntos | Protección de canjes simultáneos y consulta de saldos en el POS y la ficha del cliente | Disponible |
 | F19 · Egresos de caja | Validación del efectivo disponible con la caja bloqueada y aviso preventivo en Angular | Disponible |
-
-**Candidata principal para la Fase 20, pendiente de aprobación.** Proteger las anulaciones frente a cobros simultáneos. Si otra terminal cobra mientras el operador revisa la anulación de un pedido pendiente, se deberá comprobar el estado dentro de la transacción y pedir una nueva confirmación antes de revertir el cobro.
+| F20 · Anulaciones | Comprobación del estado de cobro y servicio en Oracle y nueva confirmación si el pedido cambió | Disponible |
 
 El POS admite cobro inmediato o al entregar, con precios que incluyen impuesto. Una anulación requiere la caja original abierta. La reversión íntegra de los puntos puede dejar saldo negativo y el próximo canje exige saldo suficiente.
 
@@ -164,7 +163,7 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 | `GET /ventas/confirmacion` | Consultar en Oracle el resultado de `POST /ventas` con la misma cabecera `Idempotency-Key`. Devuelve `registrada` y `venta`. Admite tanto el cobro inmediato como el registro de pedidos para cobrar al entregar. |
 | `PATCH /ventas/{id}/estado`, `POST /ventas/{id}/cobro` | Avanzar el servicio y cobrar el pedido entregado. Cada pago lleva `metodo` y `recibido`. |
 | `GET /ventas/cobros/confirmacion` | Consultar el resultado de `POST /ventas/{id}/cobro` con la clave del cobro. Solo la cuenta que lo registró puede recuperar el comprobante. |
-| `POST /ventas/{id}/anulacion` | Enviar el motivo. El backend exige la caja original abierta y registra los contrasientos. |
+| `POST /ventas/{id}/anulacion` | Enviar el motivo y, para proteger la confirmación, ambos estados observados. Requiere la caja original abierta. |
 | `GET /mesas`, `GET /comandas` | Consultar mesas activas habilitadas y comandas de cocina pendientes de entrega. |
 
 **Cobro inmediato.** La modalidad `INMEDIATO` crea y cobra el ticket en una transacción. `AL_ENTREGAR` abre el pedido con `pagos: []`, reserva stock y congela condiciones comerciales, modificadores y composición. Al cobrar, las reservas se convierten en consumo físico. Un fallo conserva el pedido previo y sus reservas. Cancelarlo libera las unidades.
@@ -172,6 +171,30 @@ Toda escritura en `/api/v1/cajas` o `/api/v1/ventas` requiere una cabecera `Idem
 **Servicio y cocina.** Con comanda habilitada, el recorrido es `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Con la comanda desactivada se permite la entrega directa. `estadoServicio` y `estadoCobro` permiten preparar un pedido ya pagado. La dirección de delivery se congela a partir de la petición o de la ficha del cliente.
 
 **Importes y fidelización.** El servidor redondea cada línea a dos decimales con `HALF_UP`. Del bruto resta el descuento manual y el valor del canje. El subtotal es el total dividido entre `1 + tasa/100`, redondeado a dos decimales. El impuesto es la diferencia. Por cada tramo completo de **subtotal sin impuesto después de descuentos** se gana un punto. Un ticket cubierto al 100 % se cierra con una lista vacía de pagos, conserva el canje y deja el cajón intacto.
+
+#### Anulación con comprobación de estados
+
+En **Ventas → Anular**, revisa el cobro, el servicio y el total. El POS envía siempre los dos estados que muestra el diálogo. Para integrar otro cliente, toma `estadoCobro` y `estadoServicio` de la venta que revisó el operador. Envía esos valores a `POST /api/v1/ventas/{id}/anulacion` junto con la cabecera `Idempotency-Key`.
+
+```json
+{
+  "motivo": "Pedido duplicado",
+  "estadoCobroEsperado": "PENDIENTE",
+  "estadoServicioEsperado": "ENTREGADO"
+}
+```
+
+El cobro y la anulación bloquean el mismo pedido en Oracle. La API comprueba los estados antes de liberar reservas o revertir una venta. Si otra terminal cobra primero, la solicitud anterior devuelve `409 ESTADO_PEDIDO_MODIFICADO`. El cobro, el stock y los puntos quedan como los dejó la terminal que cobró. Si se cancela primero, el cobro posterior devuelve `409 COBRO_NO_PERMITIDO`.
+
+| Situación | Comportamiento |
+|---|---|
+| Los dos estados coinciden | Se aplican las reglas habituales de caja, anulación y puntos. |
+| Cambió el cobro o el servicio | El POS descarta el motivo, actualiza el listado y consulta `GET /api/v1/ventas/{id}`. Para continuar, revisa el comprobante, pulsa **Anular**, escribe el motivo y confirma de nuevo. Esta acción genera otra clave. |
+| Falló la recarga | **Volver a consultar** repite la lectura. El POS bloquea la anulación mientras falte la verificación. Una caja cerrada o un pedido ya anulado impiden otra anulación. |
+| Falta uno de los estados o algún valor es inválido | La API devuelve `400 VALIDACION`. Usa los valores del contrato OpenAPI y omite ambos campos si empleas el formato anterior. |
+| Solo se envía `motivo` | Se mantiene el contrato anterior, sin protección frente a cambios de estado. Los reintentos históricos conservan su huella. |
+
+Ante una respuesta perdida, conserva la cuenta, la clave y el cuerpo originales para recuperar la respuesta ya confirmada. Una clave confirmada con otros estados devuelve `409 CLAVE_REUTILIZADA`. Despliega primero la API y después la SPA para que el servidor reconozca los campos nuevos. El esquema Oracle se mantiene intacto.
 
 #### Reserva de puntos
 

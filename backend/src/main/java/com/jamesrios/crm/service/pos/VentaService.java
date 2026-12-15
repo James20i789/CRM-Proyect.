@@ -167,11 +167,20 @@ public class VentaService {
 
     public VentaResponseDTO anular(long id, VentaAnulacionRequestDTO dto) {
         var p = bloquearParaLiquidacion(id);
-        if (p.getEstadoServicio() == EstadoServicio.ANULADO) {
+        var venta = ventas.findByPedidoId(id);
+        boolean anulado = p.getEstadoServicio() == EstadoServicio.ANULADO;
+        String cobro = anulado ? "ANULADO" : venta.map(Venta::getEstado).orElse("PENDIENTE");
+        if (dto.estadoCobroEsperado() != null
+                && (!cobro.equals(dto.estadoCobroEsperado())
+                        || !p.getEstadoServicio().name().equals(dto.estadoServicioEsperado()))) {
+            throw new ConflictoNegocioException(
+                    "ESTADO_PEDIDO_MODIFICADO",
+                    "El estado del pedido cambió. Revisa el comprobante antes de confirmar la anulación.");
+        }
+        if (anulado) {
             throw new ConflictoNegocioException("YA_ANULADO", "La operación ya está anulada.");
         }
         String motivo = dto.motivo().strip();
-        var venta = ventas.findByPedidoId(id);
         if (venta.isPresent()) {
             cobros.anularVenta(venta.get(), motivo);
         } else {
@@ -181,9 +190,9 @@ public class VentaService {
         return consulta.respuesta(p);
     }
 
-    // El mismo orden de bloqueo que al registrar. Un cliente dado de baja conserva su historial.
+    // Cobro y anulación bloquean primero el pedido, incluso si aún no existe una venta.
     private Pedido bloquearParaLiquidacion(long id) {
-        var p = pedido(id);
+        var p = pedidos.bloquear(id).orElseThrow(() -> new RecursoAusenteException("pedido", id));
         cajas.bloquearAbierta(p.getCajaId());
         if (p.getClienteId() != null) {
             clientes.bloquear(p.getClienteId())
